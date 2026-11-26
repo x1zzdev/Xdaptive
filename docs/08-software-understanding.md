@@ -134,7 +134,9 @@ Semantic Reconstruction produces the manifest's Capability list, and each
 Capability's declared type and permissions are inferred where possible and marked
 as inferred where not. An inferred manifest MUST be distinguishable from a
 declared one, and a Capability with inferred types MUST be verified before it
-runs against user data.
+runs against user data. The **responsibility scope of the Manifest** this output
+must satisfy is settled in
+[04-capability-model.md](04-capability-model.md) (#95).
 
 ## Limits
 

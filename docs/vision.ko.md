@@ -1784,3 +1784,28 @@ RFC 0003은 결정 기록이다. 스키마 버전 `0.1`.
   엣지는 후속 RFC.
 
 상세 근거: `docs/rfc/0003-air-grammar-and-type-system.md`.
+
+# 부록 J. 2026-11-26 Software Manifest 책임 범위 확정 (#95)
+
+Software Manifest의 **책임 범위**를 확정했다. Manifest는 **소프트웨어 단위의 정적
+선언**이며 **Capability 인터페이스의 권위**다. Registry가 저장하고 Resolver가
+질의하는 단위이며, Capability는 Manifest에 한 번 선언되고 AIR는 식별자로 바인딩해
+인터페이스를 검사할 뿐 타입·권한·자원을 다시 선언하지 않는다. 권위 문서는
+`docs/04-capability-model.md`.
+
+- **책임지는 것.** 소프트웨어 식별자·이름·버전, 제공 Capability 목록과 각
+  Capability의 인터페이스(입출력 타입·의존성·선언 권한·자원 요구·UI 확장점·
+  API/IPC), Capability의 계약(#18), 구현 바인딩(어떤 Module·ABI 버전 범위(#88)·
+  구현 언어), 호환성 값(Capability 버전·상태 스키마 버전, #85), 적응 선언(적응
+  수준·idempotent/compensable 부작용·안전 지점, #81·#89·#90), 외부 타입과 인코딩,
+  출처·무결성(BLAKE3, #91)과 **선언/추론 구분**(#94).
+- **책임지지 않는 것.** 구성(바인딩·연결·게이트·패널·순서·작업별 권한 집합 → AIR),
+  상태 데이터와 버전(상태·스냅샷·체크포인트·Workspace manifest-of-hashes → Workspace·
+  Runtime; Manifest는 상태 스키마 버전만 선언), 권한 부여(선언만, 부여·집행은
+  Runtime, #71), 구현 코드(Module이 소유, Manifest는 해시로 참조), 실행 중 상태
+  (핸들·trace context → Runtime).
+- **`.xzint` 아님(#70).** `.xzint`는 어댑터로 재사용할 수 있으나 Manifest로 직접
+  채택하지 않는다.
+- 구체 스키마·직렬화는 Resolver 구현 시 RFC로 확정한다. 책임 범위는 지금 고정한다.
+
+상세 근거: `docs/04-capability-model.md`.

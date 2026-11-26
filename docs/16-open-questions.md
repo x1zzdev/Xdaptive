@@ -92,6 +92,7 @@ hypothesis.
 | 92 | **COW is reflink-first with a logical-COW fallback**, with identical snapshot semantics across backends. | [03-workspace.md](03-workspace.md) |
 | 93 | **A Workspace version is a manifest of hashes** with an atomic pointer swap; version number and identifier are separate; GC is reachability-based. | [03-workspace.md](03-workspace.md) |
 | 94 | **Analysis produces low-fidelity Capabilities first** (proxy → wrapper → reimplementation → differentially verified), promoted only through validation. | [08-software-understanding.md](08-software-understanding.md) |
+| 95 | The **Software Manifest is the static declaration of a software unit** and the authority for a Capability's interface; it carries identity, provided Capabilities, contracts, implementation binding, compatibility values, adaptation declarations and provenance, but **not** composition (AIR), state data, permission grants or implementation code. | [04-capability-model.md](04-capability-model.md) |
 
 The Appendix B decisions were answered before the 63-question round and are
 renumbered here (#64–#69) so that every reference has one unique number. A bare

@@ -93,23 +93,66 @@ direction — not a single "file access" or "network access" flag.
 A **Software Manifest** describes what a piece of software provides and the
 conditions of use. The OS resolves against manifests.
 
-A manifest contains, conceptually:
+A Manifest is **static and pre-execution**: it describes a software unit as it
+is declared, before any task binds it. It is the unit the [Software
+Registry](#software-registry) stores and the [Capability
+Resolver](#capability-resolver) queries.
 
-- Software ID
-- name and version
-- provided Capabilities
-- input and output types
-- dependencies
-- permissions
-- execution environment
-- resource requirements
-- extension points
-- UI information
-- compatibility and the range of change it supports (its adaptation levels; see
-  [07-execution-model.md](07-execution-model.md))
+The Manifest is the **authority for a Capability's interface**. A Capability is
+declared once, in its Manifest; AIR binds a Capability by identity and checks a
+connection against that interface, and MUST NOT restate its types, permissions or
+resources as a second declaration.
 
-`Open question:` the final schema ([16-open-questions.md](16-open-questions.md),
-items 9 and 11).
+### What the Manifest is responsible for
+
+- **Software identity** — a stable software ID, a name and a version.
+- **Provided Capabilities** — the list, and for each Capability its ID, its
+  description, and its **interface**: input and output types, dependencies, the
+  permissions it needs, its resource requirements, UI extension points, and its
+  API or IPC interface.
+- **The Capability's contract** — the preconditions and postconditions that
+  belong to the Capability (#18). A `requires`/`ensures` written in an AIR
+  Capability body is the contract at the binding, checked against the
+  Capability's declared contract ([05-adaptive-ir.md](05-adaptive-ir.md)).
+- **Implementation binding** — which Module implements each Capability, the
+  Module's declared ABI version range (#88), and the implementation language. The
+  language is metadata, not identity (#70).
+- **Compatibility values** — the Capability version and the Capability's state
+  schema version, recorded where the one compatibility matrix reads them (#85).
+- **Adaptation declaration** — the adaptation level the software supports, its
+  side-effect declaration (idempotent or compensable) and its safe points for
+  cancellation and swap (#81, #89, #90).
+- **External types** — where a Capability wraps external software whose types are
+  not known statically, the type and its declared encoding.
+- **Provenance and integrity** — the manifest's origin and an integrity reference
+  (BLAKE3, #91), and whether the manifest is **declared** or **inferred** and at
+  which fidelity (#94). An inferred manifest MUST be distinguishable from a
+  declared one.
+
+### What the Manifest is not responsible for
+
+- **Composition.** Bindings, connections, gates, panels, ordering, and the
+  permission set a task requires belong to AIR
+  ([05-adaptive-ir.md](05-adaptive-ir.md)). The Manifest says what a Capability
+  offers; AIR says how Capabilities are wired for a task.
+- **State data and versions.** A Capability's state, snapshots, checkpoints and
+  the manifest-of-hashes Workspace version belong to the Workspace and the
+  runtime ([03-workspace.md](03-workspace.md),
+  [07-execution-model.md](07-execution-model.md)). The Manifest declares the state
+  schema version, never the state itself.
+- **Permission grants.** The Manifest **declares** the permissions it needs; the
+  runtime **grants and enforces** them
+  ([09-security-model.md](09-security-model.md), #71).
+- **Implementation code.** Bytecode or a native binary lives in a Module; the
+  Manifest references it by integrity hash, it does not contain it.
+- **Live execution state.** Handles, trace context and in-flight state belong to
+  the runtime.
+
+The Manifest is **not** the `.xzint` interface format; `.xzint` may be reused
+through an adapter, never adopted directly as the manifest (#70).
+
+The concrete schema and serialization are settled by RFC when the resolver is
+built; the responsibility scope above is fixed now.
 
 ## Software Registry
 

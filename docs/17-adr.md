@@ -87,6 +87,11 @@ type system and the async policy complete the execution semantics.
 - Compatibility is **type plus semantic contract plus pre/postconditions** (#18).
 - **Four versioned dimensions** (AIR schema, ABI, Capability, state schema) are
   governed by one **compatibility matrix** in `docs/04` (#85).
+- The **Software Manifest is the static declaration of a software unit** and the
+  authority for a Capability's interface (#95): it carries identity, provided
+  Capabilities, contracts, implementation binding, compatibility values,
+  adaptation declarations and provenance, but **not** composition (AIR), state
+  data, permission grants or implementation code.
 
 ### Compiler, ABI and VM
 
