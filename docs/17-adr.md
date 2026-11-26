@@ -92,6 +92,14 @@ type system and the async policy complete the execution semantics.
   Capabilities, contracts, implementation binding, compatibility values,
   adaptation declarations and provenance, but **not** composition (AIR), state
   data, permission grants or implementation code.
+- The **Manifest's logical structure is frozen** by
+  [RFC 0004](rfc/0004-manifest-schema-and-compatibility.md) (#96): named groups
+  for software identity, provenance, provided Capabilities and an open extension
+  area; the wire serialization is the ABI RFC (RFC 0005).
+- **Compatibility is a four-state relation** — `Compatible`,
+  `CompatibleWithLimitations`, `RequiresAdapter`, `Incompatible` — computed and
+  owned by the Resolver (#97); a Manifest declares requirements and offers, and
+  never asserts its own compatibility.
 
 ### Compiler, ABI and VM
 
@@ -204,4 +212,6 @@ type system and the async policy complete the execution semantics.
 - The concrete storage and transaction model.
 - Per-operation tolerances, per-representation integrity, error accumulation.
 - The split between static and runtime contract checking in Stage 3.
-- The form in which analysis output becomes a Software Manifest.
+- The Manifest and version-matrix wire format (RFC 0005).
+- The analysis extension-area vocabulary (fidelity detail, verification evidence,
+  trust scores).

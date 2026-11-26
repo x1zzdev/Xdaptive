@@ -1806,6 +1806,31 @@ Software Manifest의 **책임 범위**를 확정했다. Manifest는 **소프트�
   (핸들·trace context → Runtime).
 - **`.xzint` 아님(#70).** `.xzint`는 어댑터로 재사용할 수 있으나 Manifest로 직접
   채택하지 않는다.
-- 구체 스키마·직렬화는 Resolver 구현 시 RFC로 확정한다. 책임 범위는 지금 고정한다.
+- 논리 구조는 RFC 0004로, 직렬화(와이어 포맷)는 RFC 0005로 확정한다(부록 K 참고).
+  책임 범위는 지금 고정한다.
 
 상세 근거: `docs/04-capability-model.md`.
+
+# 부록 K. 2026-11-26 Software Manifest 스키마·호환성 관계 확정 (RFC 0004, #96·#97)
+
+Software Manifest의 **논리 구조**와 **Capability 호환성 관계**를 RFC 0004로
+동결했다. 권위 문서는 `docs/04-capability-model.md`, 결정 기록은
+`docs/rfc/0004-manifest-schema-and-compatibility.md`. **직렬화(필드 순서·바이트
+레이아웃·인코딩)는 RFC 0005(ABI 와이어 포맷)로 유보**한다.
+
+- **논리 구조(#96).** Manifest는 **소프트웨어 식별자**, **출처**(origin·무결성·
+  선언/추론 구분), **제공 Capability**, **확장 영역**의 이름 붙은 그룹으로
+  구성된다. 각 Capability는 Capability ID(정규화 이름)·설명·Capability 버전·
+  인터페이스(입출력 포트와 AIR 타입)·의존성·선언 권한·자원 요구·계약·상태 스키마
+  버전·적응 선언·구현 바인딩(Module·구현 언어·ABI 범위)을 선언한다.
+- **확장 영역.** 분석 메타데이터(충실도 상세·검증 증거·신뢰 점수)는 확장 영역에
+  두며 스키마를 다시 열지 않고 자란다. 확장 영역은 **해석 결과를 바꾸지 않는다.**
+- **호환성 관계(#97).** 두 Capability는 정확히 네 가지 결과 중 하나로 만난다 —
+  `Compatible`(직접 연결), `CompatibleWithLimitations`(선언된 제한 아래 직접 연결,
+  제한은 기록·노출), `RequiresAdapter`(선언된 어댑터 경로, 암묵적 변환 아님),
+  `Incompatible`(직접·어댑터 경로 없음, fail closed). 관계는 **대칭**이다.
+- **책임 분리.** Manifest는 **요구와 제공을 선언**하고, Resolver가 **호환성 판정을
+  계산·소유**한다. Manifest는 스스로의 호환성을 증명하거나 단정하지 않으며,
+  Resolver는 Manifest 안의 판정을 신뢰하지 않는다.
+
+상세 근거: `docs/rfc/0004-manifest-schema-and-compatibility.md`.

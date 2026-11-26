@@ -128,15 +128,23 @@ system safely first, and earns an independent implementation later.
 
 ## From analysis to a manifest
 
-`Open question:` the form in which analysis output becomes a Software Manifest
-([16-open-questions.md](16-open-questions.md), #69). The working direction:
-Semantic Reconstruction produces the manifest's Capability list, and each
-Capability's declared type and permissions are inferred where possible and marked
-as inferred where not. An inferred manifest MUST be distinguishable from a
-declared one, and a Capability with inferred types MUST be verified before it
-runs against user data. The **responsibility scope of the Manifest** this output
-must satisfy is settled in
-[04-capability-model.md](04-capability-model.md) (#95).
+Semantic Reconstruction produces a Software Manifest: the manifest's Capability
+list, with each Capability's declared type and permissions inferred where
+possible and marked as inferred where not. The **responsibility scope** (#95) and
+the **logical structure**
+([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md), #96) the output must
+satisfy are settled in [04-capability-model.md](04-capability-model.md). The
+analysis-specific metadata — fidelity detail, verification evidence, trust
+scores — lives in the manifest's reserved **extension area** and MUST NOT change
+the resolution result.
+
+An inferred manifest MUST be distinguishable from a declared one, and a
+Capability with inferred types MUST be verified before it runs against user
+data. An inferred manifest **declares** its offers and requirements; it cannot
+assert its own compatibility — the Resolver computes that
+([04-capability-model.md](04-capability-model.md), #97). The concrete
+extension-area vocabulary is fixed when the analysis pipeline exists (#69
+follow-up).
 
 ## Limits
 

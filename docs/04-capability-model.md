@@ -77,7 +77,9 @@ enforcement is deferred to Stage 3
 ([RFC 0002](rfc/0002-stage0-execution-contract.md)). Type and connection
 checking still apply. The concrete type grammar and the nominal/structural
 compatibility rules are frozen in
-[RFC 0003](rfc/0003-air-grammar-and-type-system.md).
+[RFC 0003](rfc/0003-air-grammar-and-type-system.md); the relation that combines
+type, contract and the versioned dimensions is frozen in
+[RFC 0004](rfc/0004-manifest-schema-and-compatibility.md).
 
 ## Permissions
 
@@ -151,8 +153,26 @@ resources as a second declaration.
 The Manifest is **not** the `.xzint` interface format; `.xzint` may be reused
 through an adapter, never adopted directly as the manifest (#70).
 
-The concrete schema and serialization are settled by RFC when the resolver is
-built; the responsibility scope above is fixed now.
+### Logical structure
+
+The Manifest's logical structure is frozen by
+[RFC 0004](rfc/0004-manifest-schema-and-compatibility.md) (#96): named groups
+for **software identity**, **provenance** (origin, integrity, and declared
+versus inferred), **provided Capabilities**, and an **extension area** reserved
+for metadata that is not required for resolution.
+
+Each provided Capability declares the facts the Resolver and the compiler need:
+its **Capability ID** (a qualified name, the identity AIR binds to), a
+description, its **Capability version**, its **interface** (input and output
+ports, each with an AIR type), its **dependencies**, its **declared
+permissions**, its **resource requirements**, its **contract**, its **state
+schema version**, its **adaptation declaration**, and its **implementation
+binding** (the Module, the implementation language, and the ABI range).
+
+The extension area is deliberately open: analysis metadata — fidelity detail,
+verification evidence, trust scores — grows there without reopening the schema,
+and it MUST NOT change the resolution result. The concrete field spelling, order
+and encoding are a wire concern, settled by RFC 0005.
 
 ## Software Registry
 
@@ -184,6 +204,29 @@ that defines which combinations may run; without it, four independent version
 numbers multiply into an unmanageable space. The concrete Stage 0 subset is
 filled in by the AIR grammar RFC and the ABI RFC.
 
+### Capability compatibility relation
+
+Two Capabilities meet at exactly one of four outcomes, computed by the Resolver
+from their declarations, this matrix and the declared adapter set
+([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md), #96, #97):
+
+- **Compatible** — they connect directly: the port types agree (nominally, or
+  structurally by explicit opt-in), the contracts and pre/postconditions agree,
+  the Capability versions are within the matrix, the ABI ranges intersect, and
+  the declared permissions and resources are satisfiable.
+- **CompatibleWithLimitations** — they connect directly, but only under a
+  declared limitation the Resolver MUST record and surface, never absorb
+  silently.
+- **RequiresAdapter** — a direct connection fails, but a declared adapter path
+  exists; the adapter is an explicit, separate path, never an implicit
+  conversion.
+- **Incompatible** — neither a direct nor an adapter path exists; resolution MUST
+  fail closed.
+
+The relation is **symmetric**: both endpoints must accept each other. A Manifest
+**declares requirements and offers**; the Resolver **computes and owns the
+judgment** and MUST NOT trust a compatibility verdict carried inside a Manifest.
+
 ## Capability Resolver
 
 The resolver turns a task's requirements into a set of connected Capabilities:
@@ -197,7 +240,8 @@ The resolver turns a task's requirements into a set of connected Capabilities:
 
 The resolver MUST fail closed: if a required Capability cannot be found, or two
 cannot be proven compatible, the resolution fails with a diagnostic rather than
-proceeding on an assumption.
+proceeding on an assumption. Compatibility is one of the four outcomes above; the
+outcome, and any named limitation or adapter, is recorded for audit (#38).
 
 ## State
 
