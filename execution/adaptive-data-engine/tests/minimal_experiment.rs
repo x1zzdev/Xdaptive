@@ -64,6 +64,47 @@ fn the_swap_preserves_state_and_result() {
 }
 
 #[test]
+fn the_re_derive_swap_preserves_state_and_result() {
+    // The reference result over the whole table.
+    let mut original = engine();
+    original.run().expect("run succeeds");
+    let before = original.statistics();
+
+    // The original Capability is running mid-pass.
+    let mut running = engine();
+    running.step().expect("step succeeds");
+    running.step().expect("step succeeds");
+    let snapshot = *running.state();
+
+    // The replacement cannot accept the migrated snapshot, so it re-derives the
+    // state from the original input instead (the second step of the three-step
+    // policy, docs/07-execution-model.md).
+    let mut replacement = engine();
+    replacement
+        .re_derive(snapshot.position)
+        .expect("re-derive succeeds");
+
+    // 7a. State integrity: the re-derived state preserves the snapshot within
+    //     tolerance. Re-derivation is compared semantically, never bitwise.
+    assert!(state_preserved(
+        &snapshot,
+        replacement.state(),
+        Tolerance::POC
+    ));
+
+    // 7b. Numerical equivalence: the resumed result matches the reference.
+    replacement.run().expect("run succeeds");
+    let after = replacement.statistics();
+    assert!(statistics_equivalent(&before, &after, Tolerance::POC));
+
+    assert!(state_preserved(
+        original.state(),
+        replacement.state(),
+        Tolerance::POC
+    ));
+}
+
+#[test]
 fn a_migration_that_drops_a_row_is_rejected_by_the_state_layer() {
     let mut running = engine();
     running.step().expect("step succeeds");

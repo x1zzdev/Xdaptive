@@ -47,6 +47,13 @@ pub enum EngineError {
         /// The offending cell, trimmed.
         value: String,
     },
+    /// A re-derivation target exceeds the number of rows in the table.
+    PositionBeyondTable {
+        /// The requested processing position.
+        position: usize,
+        /// The number of rows actually available.
+        rows: usize,
+    },
 }
 
 impl fmt::Display for EngineError {
@@ -58,6 +65,12 @@ impl fmt::Display for EngineError {
             }
             Self::NotNumeric { row, column, value } => {
                 write!(f, "row {row} column {column} is not numeric: '{value}'")
+            }
+            Self::PositionBeyondTable { position, rows } => {
+                write!(
+                    f,
+                    "cannot re-derive to position {position}: table has {rows} rows"
+                )
             }
         }
     }
@@ -107,6 +120,42 @@ impl Engine {
     /// re-reads a consumed row.
     pub fn set_state(&mut self, state: EngineState) {
         self.state = state;
+    }
+
+    /// Reconstructs the state from the original input up to `position`.
+    ///
+    /// This is the **state re-derivation** step of the three-step policy
+    /// (`docs/07-execution-model.md`): instead of accepting a migrated
+    /// snapshot, a replacement Capability rebuilds the state by replaying the
+    /// rows already consumed. The reconstructed state is the state the engine
+    /// would hold had it consumed those rows itself, so processing resumes at
+    /// `position` without re-reading them again.
+    ///
+    /// Re-derivation recomputes the floating-point accumulators rather than
+    /// copying them, so their exact bits may differ from a migrated snapshot.
+    /// The state-integrity layer therefore compares them within tolerance
+    /// ([`crate::state_preserved`], RFC 0002), never bitwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EngineError::PositionBeyondTable`] when `position` exceeds the
+    /// number of rows. On error the state is left unchanged.
+    pub fn re_derive(&mut self, position: usize) -> Result<(), EngineError> {
+        let rows = self.table.rows();
+        if position > rows.len() {
+            return Err(EngineError::PositionBeyondTable {
+                position,
+                rows: rows.len(),
+            });
+        }
+        let mut state = EngineState::new();
+        for (row_index, row) in rows.iter().take(position).enumerate() {
+            let x = numeric(row, self.x_column, row_index)?;
+            let y = numeric(row, self.y_column, row_index)?;
+            state.record(x, y);
+        }
+        self.state = state;
+        Ok(())
     }
 
     /// Consumes the next row and updates the state.
@@ -279,5 +328,36 @@ mod tests {
         assert!(engine.step().expect("step succeeds"));
         assert_eq!(engine.state().position, 3);
         assert!(!engine.step().expect("step succeeds"));
+    }
+
+    #[test]
+    fn re_derive_rebuilds_the_state_from_the_consumed_prefix() {
+        let mut running = engine();
+        running.step().expect("step succeeds");
+        running.step().expect("step succeeds");
+        let reference = *running.state();
+
+        // A replacement that cannot accept the snapshot re-derives instead.
+        let mut replacement = engine();
+        replacement.re_derive(2).expect("re-derive succeeds");
+
+        assert_eq!(replacement.state(), &reference);
+        assert_eq!(replacement.state().position, 2);
+    }
+
+    #[test]
+    fn re_derive_beyond_the_table_is_rejected_without_changing_the_state() {
+        let mut engine = engine();
+        engine.step().expect("step succeeds");
+        let before = *engine.state();
+
+        assert_eq!(
+            engine.re_derive(99),
+            Err(EngineError::PositionBeyondTable {
+                position: 99,
+                rows: 3,
+            })
+        );
+        assert_eq!(engine.state(), &before);
     }
 }

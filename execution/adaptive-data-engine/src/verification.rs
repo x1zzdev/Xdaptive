@@ -72,21 +72,23 @@ pub fn statistics_equivalent(
         && tolerance.equivalent(before.correlation, after.correlation)
 }
 
-/// The state-integrity layer: whether `migrated` preserves `snapshot`'s state.
+/// The state-integrity layer: whether `candidate` preserves `snapshot`'s state.
 ///
-/// The migrated state MUST be structurally valid — the `position == count`
-/// invariant holds and every accumulator is finite — and MUST be equivalent to
-/// the snapshot within `tolerance`. The engine's state is a floating-point
-/// accumulation state, whose exact bits may differ when the state is re-derived
-/// rather than copied, so the accumulators are compared within `tolerance`
-/// while the integer position and count are compared exactly (RFC 0002).
+/// `candidate` is the state a swap produced — migrated directly into the new
+/// Capability or re-derived from the original input. It MUST be structurally
+/// valid — the `position == count` invariant holds and every accumulator is
+/// finite — and MUST be equivalent to the snapshot within `tolerance`. The
+/// engine's state is a floating-point accumulation state, whose exact bits may
+/// differ when it is re-derived rather than copied, so the accumulators are
+/// compared within `tolerance` while the integer position and count are
+/// compared exactly (RFC 0002).
 #[must_use]
 pub fn state_preserved(
     snapshot: &EngineState,
-    migrated: &EngineState,
+    candidate: &EngineState,
     tolerance: Tolerance,
 ) -> bool {
-    migrated.is_structurally_valid() && migrated.equivalent_to(snapshot, tolerance)
+    candidate.is_structurally_valid() && candidate.equivalent_to(snapshot, tolerance)
 }
 
 #[cfg(test)]
@@ -164,5 +166,22 @@ mod tests {
         drifted.record(999.0, 999.0);
         assert!(drifted.is_structurally_valid());
         assert!(!state_preserved(&snapshot, &drifted, Tolerance::POC));
+    }
+
+    #[test]
+    fn a_state_within_tolerance_is_accepted_even_when_not_bitwise_equal() {
+        let mut snapshot = EngineState::new();
+        snapshot.record(1.0, 2.0);
+        snapshot.record(2.0, 4.0);
+
+        // A re-derived state recomputes the floating-point accumulators, so its
+        // exact bits may differ. The state layer is semantic, not bitwise: it
+        // accepts a difference within tolerance.
+        let mut rederived = EngineState::new();
+        rederived.record(1.0, 2.0);
+        rederived.record(2.0 + 1e-15, 4.0);
+
+        assert_ne!(snapshot, rederived);
+        assert!(state_preserved(&snapshot, &rederived, Tolerance::POC));
     }
 }
