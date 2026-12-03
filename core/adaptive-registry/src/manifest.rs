@@ -1,16 +1,25 @@
-//! The Software Manifest subset the Stage 0 Registry indexes.
+//! The Software Manifest subset the Stage 0 Registry stores.
 //!
 //! A Manifest declares a software unit and the Capabilities it provides
 //! (`docs/04-capability-model.md`, RFC 0004). The Registry's Stage 0 resolution
 //! surface needs only the software identity and each provided Capability's
-//! Capability ID, so this crate models exactly that. The remaining frozen facts —
-//! interface, dependencies, permissions, resources, contract, implementation
-//! binding — are added as their owning documents settle them, exactly as
-//! `adaptive-core` grows its types.
+//! Capability ID; the remaining frozen facts — the Capability's interface,
+//! dependencies, declared permissions, resource requirements, contract and
+//! implementation binding — are modeled here so a Manifest can carry them, and
+//! the Registry stores a Manifest as declared. The Registry does not yet read
+//! these facts: validating them and judging compatibility is the Resolver's and
+//! the Validator's later work.
+//!
+//! The interface's port types, the permissions, the resources and the contract
+//! comparisons reuse AIR's frozen vocabulary (RFC 0003 §4, §6) so a Manifest and
+//! an AIR binding name the same things. The implementation binding reuses the
+//! module ABI declaration (`docs/06-adaptive-compiler.md`, RFC 0004 §3), so the
+//! range a Manifest declares is the range the runtime validates.
 //!
 //! [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
 
-use adaptive_ir::CapabilityId;
+use adaptive_ir::{CapabilityId, Comparator, Literal, Permission, Resource, TypeRef};
+use adaptive_vm::AbiDeclaration;
 
 /// The software identity of a Manifest (RFC 0004 §1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,28 +44,168 @@ impl SoftwareIdentity {
     }
 }
 
+/// A Capability port: a named input or output with an AIR type (RFC 0004 §2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Port {
+    /// The port name, for example `rows`.
+    pub name: String,
+    /// The port's AIR type.
+    pub ty: TypeRef,
+}
+
+impl Port {
+    /// Creates a port from its name and AIR type.
+    #[must_use]
+    pub fn new(name: impl Into<String>, ty: TypeRef) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+        }
+    }
+}
+
+/// The input and output ports of a Capability (RFC 0004 §2).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Interface {
+    /// The input ports, in declaration order.
+    pub inputs: Vec<Port>,
+    /// The output ports, in declaration order.
+    pub outputs: Vec<Port>,
+}
+
+impl Interface {
+    /// Creates an interface from its input and output ports.
+    #[must_use]
+    pub fn new(inputs: Vec<Port>, outputs: Vec<Port>) -> Self {
+        Self { inputs, outputs }
+    }
+}
+
+/// One contract clause: a typed comparison over one of the Capability's own ports
+/// (RFC 0004 §2, #18).
+///
+/// The Stage 3 contract language — which assertions are static and which are
+/// runtime — is not yet frozen (RFC 0004, Unresolved questions); this is the
+/// declaration shape only. Unlike an AIR binding assertion, a Manifest contract
+/// clause names the Capability's own port directly, without an alias.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContractClause {
+    /// The Capability's own port the clause reads.
+    pub port: String,
+    /// The comparator applied to the port value and the literal.
+    pub comparator: Comparator,
+    /// The literal the port value is compared against.
+    pub value: Literal,
+}
+
+impl ContractClause {
+    /// Creates a contract clause from its port, comparator and literal.
+    #[must_use]
+    pub fn new(port: impl Into<String>, comparator: Comparator, value: Literal) -> Self {
+        Self {
+            port: port.into(),
+            comparator,
+            value,
+        }
+    }
+}
+
+/// A Capability's contract: its preconditions and postconditions (RFC 0004 §2).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contract {
+    /// The preconditions (`requires`), in declaration order.
+    pub requires: Vec<ContractClause>,
+    /// The postconditions (`ensures`), in declaration order.
+    pub ensures: Vec<ContractClause>,
+}
+
+impl Contract {
+    /// Creates a contract from its preconditions and postconditions.
+    #[must_use]
+    pub fn new(requires: Vec<ContractClause>, ensures: Vec<ContractClause>) -> Self {
+        Self { requires, ensures }
+    }
+}
+
+/// The Module binding of a Capability (RFC 0004 §2, §3).
+///
+/// The ABI range is a property of the binding, not of the Capability's identity:
+/// a Capability identity is implementation-language independent (#70), and the
+/// same Capability may be implemented by Modules with different ABI ranges.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImplementationBinding {
+    /// The Module that implements the Capability.
+    pub module: String,
+    /// The implementation language. This is metadata, not identity (#70).
+    pub language: String,
+    /// The ABI requirement and support range the runtime validates (#88).
+    pub abi: AbiDeclaration,
+}
+
+impl ImplementationBinding {
+    /// Creates an implementation binding from its Module, language and ABI range.
+    #[must_use]
+    pub fn new(
+        module: impl Into<String>,
+        language: impl Into<String>,
+        abi: AbiDeclaration,
+    ) -> Self {
+        Self {
+            module: module.into(),
+            language: language.into(),
+            abi,
+        }
+    }
+}
+
 /// A Capability a Manifest provides (RFC 0004 §2).
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// A Capability is declared once, here. AIR binds a Capability by Capability ID
+/// and MUST NOT restate its types, permissions or resources (#95).
+#[derive(Clone, Debug, PartialEq)]
 pub struct ProvidedCapability {
     /// The Capability ID, a qualified name (`csv.reader`).
     pub id: CapabilityId,
     /// What the Capability does.
     pub description: String,
+    /// The Capability's input and output ports.
+    pub interface: Interface,
+    /// The other Capabilities it depends on.
+    pub dependencies: Vec<CapabilityId>,
+    /// The fine-grained permissions it declares (#19, #33).
+    pub permissions: Vec<Permission>,
+    /// The named resource requirements it declares.
+    pub resources: Vec<Resource>,
+    /// The Capability's contract: preconditions and postconditions (#18).
+    pub contract: Contract,
+    /// The Module binding, when the Capability is bound to an implementation.
+    ///
+    /// A declaration may omit the binding while it is still inferred or
+    /// abstract (#94); the Registry stores the declaration as given and does not
+    /// require completeness.
+    pub implementation: Option<ImplementationBinding>,
 }
 
 impl ProvidedCapability {
-    /// Creates a provided Capability from its ID and description.
+    /// Creates a provided Capability with its ID and description and no other
+    /// declared facts.
     #[must_use]
     pub fn new(id: CapabilityId, description: impl Into<String>) -> Self {
         Self {
             id,
             description: description.into(),
+            interface: Interface::default(),
+            dependencies: Vec::new(),
+            permissions: Vec::new(),
+            resources: Vec::new(),
+            contract: Contract::default(),
+            implementation: None,
         }
     }
 }
 
 /// A Software Manifest: the software it describes and what it provides.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
     /// The software identity.
     pub identity: SoftwareIdentity,
@@ -72,5 +221,101 @@ impl Manifest {
             identity,
             capabilities,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use adaptive_ir::{
+        Comparator, FileAccess, FilePermission, Literal, Number, Permission, QualifiedName,
+        Resource, ResourceName, TypeRef, Unit,
+    };
+    use adaptive_vm::{AbiDeclaration, AbiVersion};
+
+    use super::{
+        Contract, ContractClause, ImplementationBinding, Interface, Manifest, Port,
+        ProvidedCapability, SoftwareIdentity,
+    };
+
+    fn capability_id(id: &str) -> adaptive_ir::CapabilityId {
+        adaptive_ir::CapabilityId::new(id.split('.').map(str::to_string).collect())
+    }
+
+    fn named_type(name: &str) -> TypeRef {
+        TypeRef::Named(QualifiedName::new(vec![name.to_string()]))
+    }
+
+    #[test]
+    fn a_manifest_carries_the_declared_capability_facts() {
+        // RFC 0004 §2: a provided Capability declares its interface, dependencies,
+        // permissions, resources, contract and implementation binding.
+        let mut capability = ProvidedCapability::new(capability_id("csv.reader"), "reads CSV");
+        capability.interface = Interface::new(
+            vec![Port::new("path", named_type("String"))],
+            vec![Port::new("rows", named_type("csv::Row"))],
+        );
+        capability.dependencies = vec![capability_id("io.open")];
+        capability.permissions = vec![Permission::File(FilePermission {
+            access: FileAccess::Read,
+            scope: Some("/data".to_string()),
+        })];
+        capability.resources = vec![Resource {
+            name: ResourceName::Memory,
+            amount: Number::Int(64),
+            unit: Some(Unit::Megabytes),
+        }];
+        capability.contract = Contract::new(
+            vec![ContractClause::new(
+                "path",
+                Comparator::Ne,
+                Literal::String(String::new()),
+            )],
+            vec![ContractClause::new("rows", Comparator::Ge, Literal::Int(0))],
+        );
+        capability.implementation = Some(ImplementationBinding::new(
+            "csv-reader.wasm",
+            "rust",
+            AbiDeclaration::new(
+                AbiVersion::new(1, 0),
+                AbiVersion::new(1, 0),
+                AbiVersion::new(1, 2),
+            ),
+        ));
+
+        let manifest = Manifest::new(
+            SoftwareIdentity::new("csv", "CSV toolkit", "1.0.0"),
+            vec![capability.clone()],
+        );
+
+        let stored = &manifest.capabilities[0];
+        assert_eq!(stored, &capability);
+        assert_eq!(stored.interface.inputs[0].name, "path");
+        assert_eq!(stored.interface.outputs[0].name, "rows");
+        assert_eq!(stored.dependencies, vec![capability_id("io.open")]);
+        assert_eq!(stored.permissions.len(), 1);
+        assert_eq!(stored.resources.len(), 1);
+        assert_eq!(stored.contract.requires.len(), 1);
+        assert_eq!(stored.contract.ensures.len(), 1);
+        assert_eq!(
+            stored
+                .implementation
+                .as_ref()
+                .map(|binding| &binding.module),
+            Some(&"csv-reader.wasm".to_string())
+        );
+    }
+
+    #[test]
+    fn a_minimal_declaration_has_no_other_facts() {
+        let capability = ProvidedCapability::new(capability_id("csv.reader"), "reads CSV");
+
+        assert!(capability.interface.inputs.is_empty());
+        assert!(capability.interface.outputs.is_empty());
+        assert!(capability.dependencies.is_empty());
+        assert!(capability.permissions.is_empty());
+        assert!(capability.resources.is_empty());
+        assert!(capability.contract.requires.is_empty());
+        assert!(capability.contract.ensures.is_empty());
+        assert!(capability.implementation.is_none());
     }
 }

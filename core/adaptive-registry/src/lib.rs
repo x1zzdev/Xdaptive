@@ -22,6 +22,9 @@ mod manifest;
 mod registry;
 mod resolver;
 
-pub use manifest::{Manifest, ProvidedCapability, SoftwareIdentity};
+pub use manifest::{
+    Contract, ContractClause, ImplementationBinding, Interface, Manifest, Port, ProvidedCapability,
+    SoftwareIdentity,
+};
 pub use registry::Registry;
 pub use resolver::RegistryResolver;

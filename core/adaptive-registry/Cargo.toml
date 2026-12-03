@@ -16,6 +16,7 @@ workspace = true
 adaptive-compiler.workspace = true
 adaptive-core.workspace = true
 adaptive-ir.workspace = true
+adaptive-vm.workspace = true
 
 [dev-dependencies]
 adaptive-workspace-runtime.workspace = true
