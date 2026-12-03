@@ -51,3 +51,9 @@ and the workspace skeleton.
   ID's handle, removes a dropped one from resolution (its handle retired, never
   reused), and gives an introduced one the next handle
   (`docs/04-capability-model.md`).
+- Stage 0 adaptation verification: `adaptive-workspace-runtime` connects its
+  transaction test step to the three-step state policy and the two-layer
+  consistency rule, so a Capability swap commits only when the migrated or
+  re-derived state passes both the numerical-equivalence and state-integrity
+  layers, and a change that loses state is rejected and rolled back
+  (`docs/13-poc.md`).

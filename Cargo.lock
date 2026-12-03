@@ -46,6 +46,7 @@ name = "adaptive-workspace-runtime"
 version = "0.1.0"
 dependencies = [
  "adaptive-core",
+ "adaptive-data-engine",
  "adaptive-vm",
 ]
 

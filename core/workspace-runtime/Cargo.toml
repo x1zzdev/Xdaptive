@@ -15,3 +15,6 @@ workspace = true
 [dependencies]
 adaptive-core.workspace = true
 adaptive-vm.workspace = true
+
+[dev-dependencies]
+adaptive-data-engine.workspace = true
