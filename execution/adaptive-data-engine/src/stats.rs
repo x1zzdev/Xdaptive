@@ -188,6 +188,7 @@ impl Covariance {
 #[cfg(test)]
 mod tests {
     use super::{Covariance, Moments};
+    use crate::verification::Tolerance;
 
     /// Absolute tolerance for the statistics tests.
     const EPS: f64 = 1e-12;
@@ -257,5 +258,54 @@ mod tests {
     fn correlation_is_zero_when_a_variable_has_no_spread() {
         let accumulator = covariance(&[(1.0, 2.0), (1.0, 4.0), (1.0, 6.0)]);
         assert_eq!(accumulator.correlation(), 0.0);
+    }
+
+    /// A different implementation of the same accumulator: the batch
+    /// (closed-form) estimator, which reads every observation twice instead of
+    /// streaming them. It carries the same conceptual state — count, means,
+    /// variances and covariance — but reaches it by a different floating-point
+    /// path.
+    fn batch_covariance(pairs: &[(f64, f64)]) -> Covariance {
+        let n = pairs.len() as f64;
+        let sum_x: f64 = pairs.iter().map(|&(x, _)| x).sum();
+        let sum_y: f64 = pairs.iter().map(|&(_, y)| y).sum();
+        let sum_xx: f64 = pairs.iter().map(|&(x, _)| x * x).sum();
+        let sum_yy: f64 = pairs.iter().map(|&(_, y)| y * y).sum();
+        let sum_xy: f64 = pairs.iter().map(|&(x, y)| x * y).sum();
+        let mean_x = sum_x / n;
+        let mean_y = sum_y / n;
+        Covariance {
+            count: pairs.len() as u64,
+            mean_x,
+            mean_y,
+            m2_x: sum_xx - n * mean_x * mean_x,
+            m2_y: sum_yy - n * mean_y * mean_y,
+            co_moment: sum_xy - n * mean_x * mean_y,
+        }
+    }
+
+    #[test]
+    fn a_batch_implementation_is_bitwise_different_but_equivalent() {
+        let pairs = [
+            (0.1, 0.2),
+            (0.3, 0.4),
+            (0.5, 0.6),
+            (0.7, 0.8),
+            (0.9, 1.0),
+            (1.1, 1.2),
+        ];
+        let online = covariance(&pairs);
+        let batch = batch_covariance(&pairs);
+
+        // The count is exact; the accumulators differ in their exact bits...
+        assert_eq!(online.count(), batch.count());
+        assert_ne!(
+            online, batch,
+            "a different implementation must change the exact bits"
+        );
+
+        // ...but the two states carry the same meaning within tolerance.
+        assert!(online.equivalent_to(&batch, Tolerance::POC));
+        assert!(batch.equivalent_to(&online, Tolerance::POC));
     }
 }
