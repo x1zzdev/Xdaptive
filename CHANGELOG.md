@@ -21,3 +21,6 @@ and the workspace skeleton.
 - Stage 0 specification set under `docs/`, including the preserved Korean master
   vision and the RFC process.
 - Cargo workspace skeleton: `adaptive-core`, `adaptive-ir` and the `aos` CLI.
+- Stage 0 bytecode VM skeleton: `adaptive-vm` with a typed stack instruction
+  set, a static verifier, a canonical disassembly and a versioned module ABI
+  call/return path.

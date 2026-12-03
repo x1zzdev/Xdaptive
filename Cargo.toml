@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "adaptation/adaptive-ir",
     "core/adaptive-core",
+    "execution/adaptive-vm",
     "tools/aos-cli",
 ]
 

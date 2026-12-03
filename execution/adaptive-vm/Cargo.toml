@@ -1,0 +1,13 @@
+[package]
+name = "adaptive-vm"
+description = "The Stage 0 typed stack bytecode VM and module ABI skeleton for Xdaptive."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
