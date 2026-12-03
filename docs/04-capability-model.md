@@ -195,9 +195,19 @@ is the key a lowered plan uses inside the running registry, **not** a persistent
 Capability identity. The Capability ID — the qualified name — is the identity; a
 handle MUST NOT be persisted, serialized or carried across an ABI as a Capability's
 identity, and the same Capability ID may receive a different handle in another
-registry instance. `Open question:` handle stability across a registry reload, and
-whether handles are persisted at all, are not yet chosen (RFC 0006, *Unresolved
-questions*).
+registry instance.
+
+**Stage 0 handle reload and persistence.** The handle map is **not persisted**. A
+registry is rebuilt on each load by re-registering its Manifests in the same
+registration order, and the handles are **re-derived deterministically**: the same
+registration order over the same Manifests yields the same handles. This guarantee
+is limited to an unchanged registration order — a different order MAY yield
+different handles, and cross-order stability is not promised. A lowered plan is
+therefore valid only against the **registry instance that produced it**: after a
+registry is rebuilt, the handles a previous plan carries are neither guaranteed
+valid nor reusable, so the plan is re-resolved rather than replayed. The concrete
+persistence layout of the Manifests and the Workspace's software-configuration
+schema remain open ([03-workspace.md](03-workspace.md), #91, #93).
 
 An **alias** is not a registry concept. An alias is a workspace-local name declared
 in AIR (`capability csv.reader as reader`), stored with the Workspace's AIR source

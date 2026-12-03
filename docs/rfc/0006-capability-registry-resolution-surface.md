@@ -69,8 +69,11 @@ lookup authority behind that identity; it is never a value in AIR.
 
 The Registry **MUST** maintain, for each registered Capability ID, a stable
 **handle** — the internal Capability identity a lowered plan carries. The handle
-is stable for the lifetime of the registry entry. The concrete allocation of
-handles is not frozen here (see *Unresolved questions*).
+is stable for the lifetime of the registry entry. The Stage 0 allocation, reload
+and persistence rule is frozen in [04-capability-model.md](../04-capability-model.md):
+handles are assigned sequentially in registration order, the handle map is not
+persisted, and a reload re-derives the handles deterministically from the same
+registration order.
 
 The Stage 0 resolution surface is deliberately minimal: **resolve a Capability ID
 to its handle, and index each Manifest's provided Capabilities by Capability ID.**
@@ -166,11 +169,15 @@ concrete increment policy remains the apply-stage decision.
 
 ## Unresolved questions
 
-- The concrete allocation of Capability handles (sequential, content-derived, or
-  other) and their stability across registry reloads.
+- **Resolved (Stage 0, [04-capability-model.md](../04-capability-model.md)).**
+  Handle allocation is sequential in registration order; the handle map is not
+  persisted, and a reload re-derives the handles deterministically from the same
+  registration order. A plan is valid only against the registry instance that
+  produced it.
 - The Registry's structured discovery surface (#75, tool calling) and its query
   language.
-- The Registry's persistence and indexing layout
+- The Registry's persistence and indexing layout — the concrete layout of the
+  persisted Manifests, not the (unpersisted) handle map
   ([03-workspace.md](../03-workspace.md), #91, #93).
 - How a Workspace records its pinned Capability integrity in the manifest of
   hashes (#93).

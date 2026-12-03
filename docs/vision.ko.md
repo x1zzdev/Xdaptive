@@ -1862,8 +1862,13 @@ Registry의 **해석 표면**과 **별칭(alias) 바인딩 모델**을 RFC 0006�
   유지한다. 핸들은 Registry 인스턴스 지역 값으로, 하강된 plan이 런타임에서 참조하는
   키일 뿐 **영속적 Capability 식별자가 아니다**. 정체성은 Capability ID(정규화
   이름)가 유지하며, 핸들은 저장·직렬화·ABI 전달되어서는 안 되고 다른 Registry
-  인스턴스에서 다른 값이 될 수 있다. 재로드 후 핸들 안정성과 영속화 여부는 후속
-  결정이다.
+  인스턴스에서 다른 값이 될 수 있다. **핸들 맵은 영속화하지 않는다.** Registry는
+  로드 시 Manifest를 같은 등록 순서로 재등록해 핸들을 **결정론적으로 재파생**하며,
+  이 보장은 동일한 등록 순서·동일 입력에 한정된다(순서가 달라지면 다른 핸들이 될
+  수 있고 순서 간 안정성은 보장하지 않는다). 하강된 plan은 이를 생성한 **Registry
+  인스턴스에만 유효**하고, 재생성된 Registry에서 이전 plan의 핸들은 유효·재사용을
+  보장하지 않으므로 plan은 재생이 아니라 재해석된다. Manifest의 영속 레이아웃과
+  Workspace software-configuration 스키마는 `docs/03` 후속 설계로 유보한다.
 - **Registry 변경과 버전.** Registry 변경(Manifest 등록·갱신)은 그 자체로 어떤
   Workspace의 버전·구성을 바꾸지 않는다. Workspace는 해석된 Capability를 고정하며,
   Capability 채택은 트랜잭션을 거치는 명시적 구성 변경으로만
