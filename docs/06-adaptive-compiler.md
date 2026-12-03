@@ -82,6 +82,81 @@ the verifier as a **known risk mitigated by design** — a small, auditable
 instruction set, fuzzing and property tests — and puts **formal verification of
 the verifier** on the Stage 3 roadmap, alongside the contract engine (#36).
 
+### The Stage 0 instruction set
+
+The Stage 0 instruction set is deliberately small and scalar; it is the seed the
+PoC grows from, and every addition is an RFC. A module carries an ABI
+declaration, the number of leading local slots that are its parameters, an
+optional result type, the types of all local slots, and a sequence of
+instructions.
+
+Values are `Int`, `Float`, `Bool` and `String`. Table, tensor, nominal and
+handle-backed values arrive with the ABI wire format (RFC 0005); they are not
+part of the scalar skeleton. Branches use **absolute** instruction indices, and
+the entry runs with an empty stack: parameters are read through `load_local`.
+
+| Instruction | Stack effect | Notes |
+|---|---|---|
+| `push_int n` | `[] -> [Int]` | |
+| `push_float x` | `[] -> [Float]` | |
+| `push_bool b` | `[] -> [Bool]` | |
+| `push_string s` | `[] -> [String]` | |
+| `add_int`, `sub_int`, `mul_int`, `div_int` | `[Int, Int] -> [Int]` | `div_int` by zero is a runtime error |
+| `add_float`, `sub_float`, `mul_float`, `div_float` | `[Float, Float] -> [Float]` | |
+| `eq_int`, `lt_int` | `[Int, Int] -> [Bool]` | |
+| `eq_float`, `lt_float` | `[Float, Float] -> [Bool]` | |
+| `pop` | `[T] -> []` | |
+| `dup` | `[T] -> [T, T]` | |
+| `load_local i` | `[] -> [locals[i]]` | |
+| `store_local i` | `[locals[i]] -> []` | |
+| `jump t` | `[] -> []` | absolute target index |
+| `jump_if_false t` | `[Bool] -> []` | absolute target index |
+| `return` | terminal | the stack MUST match the result type |
+
+### The verifier
+
+Verification is static and mandatory; invalid bytecode is rejected before it
+runs. The verifier checks:
+
+- every local index and branch target is in range;
+- the stack never underflows or overflows a fixed ceiling;
+- the stack state agrees across every branch path that merges;
+- every operand has the type the instruction requires;
+- every reachable path ends at `return`, and the stack at `return` matches the
+  declared result type exactly (`[T]` for a `T` result, `[]` for none).
+
+The verifier tracks an abstract stack of value types. Two paths that reach the
+same instruction MUST arrive with the same stack shape; otherwise the module is
+rejected. Because the checks are structural and use the same scalar type
+vocabulary the compiler lowers from AIR, a verified module cannot violate the
+scalar type contract. Unreachable instructions are still checked for a valid
+local index and branch target, but their stack effect is not type-checked; a
+module that cannot reach a `return` on every live path is rejected.
+
+### Canonical disassembly
+
+`disassemble` renders a module in a stable textual form: a fixed-width
+instruction index, a lower-case mnemonic and its operand, one instruction per
+line. Golden tests compare this form, so it MUST NOT change without a version
+bump of the bytecode schema.
+
+### Call and return validation
+
+A module **declares** its ABI requirement and supported range; the runtime
+**validates** it before a call:
+
+1. check the declaration against the runtime's own ABI version and reject an
+   incompatible module — a different major is incompatible, and a minor MUST
+   fall inside the declared range;
+2. check the argument count and each argument's type against the parameter list;
+3. run the verified module under an **instruction budget**;
+4. check the returned value against the declared result type.
+
+Stage 0 runs in-process and resolves the awaited result immediately; the call
+boundary is shaped so a later executor can return before resolution without a
+protocol change. Large-data handles, the trace context and the asynchronous
+result handle are specified by the ABI wire format (RFC 0005).
+
 ## Implementation languages
 
 The compiler does not privilege one implementation language
