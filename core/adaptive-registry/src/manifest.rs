@@ -30,6 +30,14 @@
 //! module ABI declaration (`docs/06-adaptive-compiler.md`, RFC 0004 §3), so the
 //! range a Manifest declares is the range the runtime validates.
 //!
+//! A Capability also declares its **UI extension points** — the named surfaces
+//! through which it attaches to the interface layer, each a `panel` or `control`
+//! — and its **API/IPC interface**, the `in-process` or `ipc` mode it is called
+//! with and an optional endpoint descriptor (RFC 0004 §2, #99,
+//! `docs/02-architecture.md`, `docs/05-adaptive-ir.md`). Both are declaration
+//! only at Stage 0; the endpoint encoding is the wire format's concern
+//! (RFC 0005).
+//!
 //! [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
 
 use adaptive_ir::{CapabilityId, Comparator, Literal, Permission, Resource, TypeRef};
@@ -233,6 +241,76 @@ impl ImplementationBinding {
     }
 }
 
+/// The kind of UI surface a UI extension point exposes (RFC 0004 §2, #99;
+/// `docs/05-adaptive-ir.md`, `docs/02-architecture.md`).
+///
+/// The kind is the closed Stage 0 set: a `panel` region, or a `control` inside
+/// one. The interface composition in AIR names the panels; the UI Composition
+/// Layer decides which are shown, and the extension point tells it what the
+/// Capability can render.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiExtensionKind {
+    /// A panel region.
+    Panel,
+    /// A control inside a panel.
+    Control,
+}
+
+/// A named surface through which a Capability attaches to the interface layer
+/// (RFC 0004 §2, #99).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UiExtensionPoint {
+    /// The Capability-local name of the surface.
+    pub name: String,
+    /// The kind of UI surface.
+    pub kind: UiExtensionKind,
+}
+
+impl UiExtensionPoint {
+    /// Creates a UI extension point from its name and kind.
+    #[must_use]
+    pub fn new(name: impl Into<String>, kind: UiExtensionKind) -> Self {
+        Self {
+            name: name.into(),
+            kind,
+        }
+    }
+}
+
+/// How a Capability is called across the API/IPC boundary (RFC 0004 §2, #99).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ApiIpcMode {
+    /// Called directly within the process.
+    InProcess,
+    /// Called across an IPC boundary.
+    Ipc,
+}
+
+/// The API/IPC interface of a Capability: how it is called (RFC 0004 §2, #99).
+///
+/// The transport, protocol and endpoint encoding are not frozen here; they are
+/// the wire format's concern (RFC 0004 §6, RFC 0005), so the endpoint is carried
+/// as a declared descriptor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiIpcInterface {
+    /// How the Capability is called.
+    pub mode: ApiIpcMode,
+    /// Where the interface is reached, when the mode is `ipc`. Its encoding is
+    /// the wire format's concern (RFC 0005).
+    pub endpoint: Option<String>,
+}
+
+impl ApiIpcInterface {
+    /// Creates an API/IPC interface from its mode, with no endpoint.
+    #[must_use]
+    pub fn new(mode: ApiIpcMode) -> Self {
+        Self {
+            mode,
+            endpoint: None,
+        }
+    }
+}
+
 /// A Capability a Manifest provides (RFC 0004 §2).
 ///
 /// A Capability is declared once, here. AIR binds a Capability by Capability ID
@@ -271,6 +349,15 @@ pub struct ProvidedCapability {
     /// abstract (#94); the Registry stores the declaration as given and does not
     /// require completeness.
     pub implementation: Option<ImplementationBinding>,
+    /// The named UI surfaces through which the Capability attaches to the
+    /// interface layer (RFC 0004 §2, #99). Empty when none are declared.
+    pub ui_extension_points: Vec<UiExtensionPoint>,
+    /// The API/IPC interface, when declared (RFC 0004 §2, #99).
+    ///
+    /// A declaration may omit it while the Capability is still inferred or
+    /// abstract (#94); the Registry stores the declaration as given and does not
+    /// require completeness.
+    pub api_interface: Option<ApiIpcInterface>,
 }
 
 impl ProvidedCapability {
@@ -290,6 +377,8 @@ impl ProvidedCapability {
             state_schema_version: String::new(),
             adaptation: None,
             implementation: None,
+            ui_extension_points: Vec::new(),
+            api_interface: None,
         }
     }
 }
@@ -323,8 +412,9 @@ mod tests {
     use adaptive_vm::{AbiDeclaration, AbiVersion};
 
     use super::{
-        AdaptationDeclaration, AdaptationLevel, Contract, ContractClause, ImplementationBinding,
-        Interface, Manifest, Port, ProvidedCapability, SideEffect, SoftwareIdentity,
+        AdaptationDeclaration, AdaptationLevel, ApiIpcInterface, ApiIpcMode, Contract,
+        ContractClause, ImplementationBinding, Interface, Manifest, Port, ProvidedCapability,
+        SideEffect, SoftwareIdentity, UiExtensionKind, UiExtensionPoint,
     };
 
     fn capability_id(id: &str) -> adaptive_ir::CapabilityId {
@@ -379,6 +469,14 @@ mod tests {
                 AbiVersion::new(1, 2),
             ),
         ));
+        capability.ui_extension_points = vec![
+            UiExtensionPoint::new("data", UiExtensionKind::Panel),
+            UiExtensionPoint::new("status", UiExtensionKind::Control),
+        ];
+        capability.api_interface = Some(ApiIpcInterface {
+            mode: ApiIpcMode::Ipc,
+            endpoint: Some("unix:///run/xdaptive/csv.sock".to_string()),
+        });
 
         let manifest = Manifest::new(
             SoftwareIdentity::new("csv", "CSV toolkit", "1.0.0"),
@@ -410,6 +508,19 @@ mod tests {
                 .map(|binding| &binding.module),
             Some(&"csv-reader.wasm".to_string())
         );
+        assert_eq!(
+            stored.ui_extension_points,
+            vec![
+                UiExtensionPoint::new("data", UiExtensionKind::Panel),
+                UiExtensionPoint::new("status", UiExtensionKind::Control),
+            ]
+        );
+        let api = stored.api_interface.as_ref().expect("interface declared");
+        assert_eq!(api.mode, ApiIpcMode::Ipc);
+        assert_eq!(
+            api.endpoint,
+            Some("unix:///run/xdaptive/csv.sock".to_string())
+        );
     }
 
     #[test]
@@ -427,6 +538,8 @@ mod tests {
         assert!(capability.state_schema_version.is_empty());
         assert!(capability.adaptation.is_none());
         assert!(capability.implementation.is_none());
+        assert!(capability.ui_extension_points.is_empty());
+        assert!(capability.api_interface.is_none());
     }
 
     #[test]
@@ -436,5 +549,13 @@ mod tests {
         assert_eq!(adaptation.level, AdaptationLevel::Program);
         assert!(adaptation.side_effect.is_none());
         assert!(adaptation.safe_points.is_empty());
+    }
+
+    #[test]
+    fn an_api_interface_starts_with_only_a_mode() {
+        let interface = ApiIpcInterface::new(ApiIpcMode::InProcess);
+
+        assert_eq!(interface.mode, ApiIpcMode::InProcess);
+        assert!(interface.endpoint.is_none());
     }
 }

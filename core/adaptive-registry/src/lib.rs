@@ -23,8 +23,9 @@ mod registry;
 mod resolver;
 
 pub use manifest::{
-    AdaptationDeclaration, AdaptationLevel, Contract, ContractClause, ImplementationBinding,
-    Interface, Manifest, Port, ProvidedCapability, SideEffect, SoftwareIdentity,
+    AdaptationDeclaration, AdaptationLevel, ApiIpcInterface, ApiIpcMode, Contract, ContractClause,
+    ImplementationBinding, Interface, Manifest, Port, ProvidedCapability, SideEffect,
+    SoftwareIdentity, UiExtensionKind, UiExtensionPoint,
 };
 pub use registry::Registry;
 pub use resolver::RegistryResolver;
