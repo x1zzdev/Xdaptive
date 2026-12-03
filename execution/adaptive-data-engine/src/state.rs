@@ -7,6 +7,7 @@
 //! so a snapshot is a copy and a restore is an assignment.
 
 use crate::stats::Covariance;
+use crate::verification::Tolerance;
 
 /// The data engine's processing state.
 ///
@@ -35,6 +36,27 @@ impl EngineState {
     pub fn record(&mut self, x: f64, y: f64) {
         self.statistics.push(x, y);
         self.position += 1;
+    }
+
+    /// Whether the state satisfies its representation's invariant.
+    ///
+    /// The invariant is `position == statistics.count()`: every consumed row
+    /// adds one paired observation, so a migrated state that breaks it has lost
+    /// or duplicated an observation. Every accumulator must also be finite.
+    /// This is the structural half of the state-integrity rule (RFC 0002).
+    #[must_use]
+    pub fn is_structurally_valid(&self) -> bool {
+        self.position as u64 == self.statistics.count() && self.statistics.is_finite()
+    }
+
+    /// Whether `self` and `other` carry the same state within `tolerance`.
+    ///
+    /// The position is compared exactly; the accumulated statistics as the
+    /// floating-point state they are (RFC 0002, `docs/13-poc.md`).
+    #[must_use]
+    pub fn equivalent_to(&self, other: &Self, tolerance: Tolerance) -> bool {
+        self.position == other.position
+            && self.statistics.equivalent_to(&other.statistics, tolerance)
     }
 }
 

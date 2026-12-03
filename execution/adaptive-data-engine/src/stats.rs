@@ -6,6 +6,8 @@
 //! accumulators are online (Welford's algorithm), so they consume values in
 //! order and hold a fixed amount of state.
 
+use crate::verification::Tolerance;
+
 /// An online accumulator for one variable: count, mean and variance.
 ///
 /// The variance is the **population variance** (the sum of squared deviations
@@ -149,6 +151,37 @@ impl Covariance {
         } else {
             self.co_moment / denominator
         }
+    }
+
+    /// Whether every accumulator is finite (no NaN and no infinity).
+    ///
+    /// This is the structural half of the state-integrity rule: an accumulator
+    /// that reached a non-finite value has lost the state it was carrying
+    /// (RFC 0002, `docs/13-poc.md`).
+    #[must_use]
+    pub fn is_finite(&self) -> bool {
+        self.mean_x.is_finite()
+            && self.mean_y.is_finite()
+            && self.m2_x.is_finite()
+            && self.m2_y.is_finite()
+            && self.co_moment.is_finite()
+    }
+
+    /// Whether `self` and `other` carry the same accumulator state within
+    /// `tolerance`.
+    ///
+    /// The count is compared exactly. The floating-point accumulators are
+    /// compared within `tolerance` because the state is a floating-point
+    /// accumulation state, whose exact bits may differ when it is re-derived
+    /// rather than copied (RFC 0002, `docs/13-poc.md`).
+    #[must_use]
+    pub fn equivalent_to(&self, other: &Self, tolerance: Tolerance) -> bool {
+        self.count == other.count
+            && tolerance.equivalent(self.mean_x, other.mean_x)
+            && tolerance.equivalent(self.mean_y, other.mean_y)
+            && tolerance.equivalent(self.m2_x, other.m2_x)
+            && tolerance.equivalent(self.m2_y, other.m2_y)
+            && tolerance.equivalent(self.co_moment, other.co_moment)
     }
 }
 
