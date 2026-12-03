@@ -158,8 +158,14 @@ tolerance, and GPU or parallel work records its conditions. See
 The Stage 0 implementation of both layers lives with the reference engine in
 `execution/adaptive-data-engine`: the numerical layer fixes the PoC tolerances
 and compares two results, and the state-integrity layer validates a migrated
-state against its representation. The minimal experiment that exercises the swap
-scenario and both layers is `execution/adaptive-data-engine/tests/minimal_experiment.rs`.
+**or re-derived** state against its representation. The two layers cover both
+the migration path and the re-derivation path of the three-step policy
+([07-execution-model.md](07-execution-model.md)). A re-derived state is compared
+semantically, never bitwise: recomputing a floating-point accumulation state may
+change its exact bits, so the accumulators are compared within tolerance while
+the integer position and count are compared exactly. The minimal experiment that
+exercises the swap scenario and both layers is
+`execution/adaptive-data-engine/tests/minimal_experiment.rs`.
 
 ## Execution boundaries at Stage 0
 
