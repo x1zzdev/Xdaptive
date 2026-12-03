@@ -1,4 +1,5 @@
-//! The Stage 0 Adaptive Compiler: it lowers a gate to a verified bytecode module.
+//! The Stage 0 Adaptive Compiler: it lowers a gate to a verified bytecode module
+//! and lowers an AIR `plan` to the runtime's composition-change plan.
 //!
 //! AIR is a declarative DSL with no executable logic, so the only computation it
 //! carries is an **assertion** — a gate (`when`) or a contract — a single typed
@@ -6,6 +7,10 @@
 //! **gate** to an [`adaptive_vm::Module`] that returns a `Bool`
 //! ([`docs/06-adaptive-compiler.md`]). The module decides whether a Capability
 //! runs; it never carries the Capability's execution logic.
+//!
+//! The compiler also lowers a `plan extend` to the runtime's resolved
+//! composition-change plan ([`lower_plan`]), resolving Capability identities and
+//! aliases through the [`PlanResolver`] seam the Registry fills (#75).
 //!
 //! The comparison is expressed with the existing instruction set — no instruction
 //! is added for Stage 0 — and the compiler verifies every module it emits before
@@ -16,6 +21,8 @@
 //! [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
 //! [`docs/06-adaptive-compiler.md`]: ../../../docs/06-adaptive-compiler.md
 
+mod plan;
+
 use core::fmt;
 
 use adaptive_ir::{Assertion, Comparator, Literal};
@@ -23,6 +30,8 @@ use adaptive_vm::{
     AbiDeclaration, Instruction, Module, RUNTIME_ABI, ValueType, VerificationError, VerifiedModule,
     verify,
 };
+
+pub use plan::{PlanLowerError, PlanResolver, lower_plan};
 
 /// A reason a gate could not be lowered to a bytecode module.
 #[derive(Clone, Debug, PartialEq, Eq)]

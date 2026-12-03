@@ -13,9 +13,9 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+adaptive-core.workspace = true
 adaptive-ir.workspace = true
 adaptive-vm.workspace = true
 
 [dev-dependencies]
-adaptive-core.workspace = true
 adaptive-workspace-runtime.workspace = true

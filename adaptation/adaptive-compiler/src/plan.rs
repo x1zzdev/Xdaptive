@@ -1,0 +1,283 @@
+//! Lowering an AIR `plan` to the runtime's resolved composition-change plan.
+//!
+//! A `plan extend` declares a change to an existing workspace
+//! ([`docs/05-adaptive-ir.md`]). The compiler lowers it to an
+//! [`AdaptationPlan`] — the composition changes the runtime applies — because
+//! lowering is a semantic step and belongs to the compiler, not the runtime
+//! ([`docs/06-adaptive-compiler.md`]).
+//!
+//! A plan names Capabilities by their dotted identity and by alias. Resolving
+//! those names to registered [`CapabilityId`]s is the Registry's job
+//! ([`docs/04-capability-model.md`], #75), so the lowering depends only on the
+//! [`PlanResolver`] **seam**: it never depends on a Registry implementation, and
+//! an unresolved identity is a [`PlanLowerError`], never a guess.
+//!
+//! [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
+//! [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
+//! [`docs/06-adaptive-compiler.md`]: ../../../docs/06-adaptive-compiler.md
+
+use core::fmt;
+
+use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
+use adaptive_ir::{CapabilityId as AirCapabilityId, PlanDecl, PlanItem};
+
+/// The seam a Registry fills for plan lowering.
+///
+/// The compiler resolves every Capability identity and alias in a plan through
+/// this trait and never depends on a Registry implementation. A resolver returns
+/// `None` for an identity it cannot resolve; the lowering turns that into a
+/// [`PlanLowerError`].
+pub trait PlanResolver {
+    /// Resolves a dotted AIR Capability ID to the registered Capability.
+    fn resolve_capability(&self, capability: &AirCapabilityId) -> Option<CapabilityId>;
+
+    /// Resolves an alias in the base workspace to the Capability bound to it.
+    fn resolve_alias(&self, alias: &str) -> Option<CapabilityId>;
+}
+
+/// A reason an AIR plan could not be lowered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanLowerError {
+    /// A dotted Capability ID in the plan is not registered.
+    UnknownCapability {
+        /// The Capability ID that did not resolve.
+        capability: AirCapabilityId,
+    },
+    /// A `replace` names an alias the base workspace does not bind.
+    UnknownAlias {
+        /// The alias that did not resolve.
+        alias: String,
+    },
+}
+
+impl fmt::Display for PlanLowerError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnknownCapability { capability } => {
+                write!(f, "Capability `{capability}` is not registered")
+            }
+            Self::UnknownAlias { alias } => {
+                write!(f, "alias `{alias}` is not bound in the base workspace")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PlanLowerError {}
+
+/// Lowers an AIR `plan` to the runtime's resolved composition-change plan.
+///
+/// Only the items that change composition are lowered: `add` becomes a
+/// [`PlanOp::Bind`] and `replace` becomes a [`PlanOp::Replace`]. The remaining
+/// items (`goal`, `type`, `connect`, `interface`, `permission`, `resource`,
+/// `migrate`) do not change composition and are not part of the plan. The
+/// version increment is not produced here; the runtime applies it at commit.
+///
+/// # Errors
+///
+/// Returns a [`PlanLowerError`] when the resolver cannot resolve a Capability
+/// identity or an alias the plan names.
+pub fn lower_plan(
+    plan: &PlanDecl,
+    resolver: &impl PlanResolver,
+) -> Result<AdaptationPlan, PlanLowerError> {
+    let mut ops = Vec::new();
+    for item in &plan.items {
+        match item {
+            PlanItem::Add(capability) => {
+                let id = resolver
+                    .resolve_capability(&capability.capability)
+                    .ok_or_else(|| PlanLowerError::UnknownCapability {
+                        capability: capability.capability.clone(),
+                    })?;
+                ops.push(PlanOp::Bind(id));
+            }
+            PlanItem::Replace(replace) => {
+                let from = resolver.resolve_alias(&replace.alias).ok_or_else(|| {
+                    PlanLowerError::UnknownAlias {
+                        alias: replace.alias.clone(),
+                    }
+                })?;
+                let to = resolver
+                    .resolve_capability(&replace.capability)
+                    .ok_or_else(|| PlanLowerError::UnknownCapability {
+                        capability: replace.capability.clone(),
+                    })?;
+                ops.push(PlanOp::Replace { from, to });
+            }
+            PlanItem::Goal(_)
+            | PlanItem::Type(_)
+            | PlanItem::Connect(_)
+            | PlanItem::Interface(_)
+            | PlanItem::Permission(_)
+            | PlanItem::Resource(_)
+            | PlanItem::Migrate(_) => {}
+        }
+    }
+    Ok(AdaptationPlan::new(ops))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
+    use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, PlanDecl, parse};
+
+    use super::{PlanLowerError, PlanResolver, lower_plan};
+
+    /// A resolver backed by two fixed maps, standing in for the Registry (#75).
+    #[derive(Default)]
+    struct Registry {
+        capabilities: HashMap<String, CapabilityId>,
+        aliases: HashMap<String, CapabilityId>,
+    }
+
+    impl Registry {
+        fn with_capabilities(entries: &[(&str, u64)]) -> Self {
+            let mut registry = Self::default();
+            for (id, raw) in entries {
+                registry
+                    .capabilities
+                    .insert((*id).to_string(), CapabilityId::new(*raw));
+            }
+            registry
+        }
+
+        fn with_alias(mut self, alias: &str, raw: u64) -> Self {
+            self.aliases
+                .insert(alias.to_string(), CapabilityId::new(raw));
+            self
+        }
+    }
+
+    impl PlanResolver for Registry {
+        fn resolve_capability(&self, capability: &AirCapabilityId) -> Option<CapabilityId> {
+            self.capabilities.get(&capability.to_string()).copied()
+        }
+
+        fn resolve_alias(&self, alias: &str) -> Option<CapabilityId> {
+            self.aliases.get(alias).copied()
+        }
+    }
+
+    fn plan(source: &str) -> PlanDecl {
+        let document = parse(source).expect("AIR parses");
+        let Declaration::Plan(plan) = document.declaration else {
+            panic!("expected a plan");
+        };
+        plan
+    }
+
+    #[test]
+    fn an_add_becomes_a_bind() {
+        let registry = Registry::with_capabilities(&[("stats.correlation", 2)]);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr
+}
+"#,
+        );
+
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(
+            lowered,
+            AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(2))])
+        );
+    }
+
+    #[test]
+    fn a_replace_resolves_both_sides() {
+        let registry =
+            Registry::with_capabilities(&[("csv.fast_reader", 4)]).with_alias("reader", 1);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
+}
+"#,
+        );
+
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(
+            lowered,
+            AdaptationPlan::new(vec![PlanOp::Replace {
+                from: CapabilityId::new(1),
+                to: CapabilityId::new(4),
+            }])
+        );
+    }
+
+    #[test]
+    fn items_that_do_not_change_composition_are_ignored() {
+        let registry = Registry::with_capabilities(&[("stats.correlation", 2)]);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    goal "add correlation"
+    add capability stats.correlation as corr
+    connect reader.rows -> corr.input
+    interface { panel "p" { corr } }
+    migrate reader -> reader by re-derive
+}
+"#,
+        );
+
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(lowered.ops(), &[PlanOp::Bind(CapabilityId::new(2))]);
+    }
+
+    #[test]
+    fn an_unregistered_capability_is_rejected() {
+        let registry = Registry::default();
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr
+}
+"#,
+        );
+
+        let error = lower_plan(&plan, &registry).expect_err("the identity is unresolved");
+
+        assert_eq!(
+            error,
+            PlanLowerError::UnknownCapability {
+                capability: AirCapabilityId::new(vec![
+                    "stats".to_string(),
+                    "correlation".to_string()
+                ]),
+            }
+        );
+    }
+
+    #[test]
+    fn an_unbound_alias_is_rejected() {
+        let registry = Registry::with_capabilities(&[("csv.fast_reader", 4)]);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
+}
+"#,
+        );
+
+        let error = lower_plan(&plan, &registry).expect_err("the alias is unresolved");
+
+        assert_eq!(
+            error,
+            PlanLowerError::UnknownAlias {
+                alias: "reader".to_string(),
+            }
+        );
+    }
+}
