@@ -178,6 +178,14 @@ exercises the swap scenario and both layers is
 comparison against a different accumulation order and a different implementation
 is fixed by `execution/adaptive-data-engine/tests/state_equivalence.rs`.
 
+The Workspace runtime's transaction connects its **test** step (step 5) to these
+same two layers: `core/workspace-runtime/tests/adaptation_verification.rs` applies
+a Capability swap as a transaction whose test carries the state across the change
+— migrated directly or re-derived — and runs both layers before the change
+commits. It fixes success criterion 3 (both layers pass and the change commits)
+and success criterion 5 (a change whose state cannot be preserved is rejected and
+rolled back, leaving the Workspace at its previous version and composition).
+
 ## Execution boundaries at Stage 0
 
 The PoC runs **in-process, and only trusted, self-written code**
