@@ -5,10 +5,17 @@
 //! surface needs only the software identity and each provided Capability's
 //! Capability ID; the remaining frozen facts — the Capability's Capability
 //! version, interface, dependencies, declared permissions, resource
-//! requirements, contract, state schema version and implementation binding — are
-//! modeled here so a Manifest can carry them, and the Registry stores a Manifest
-//! as declared. The Registry does not yet read these facts: validating them and
-//! judging compatibility is the Resolver's and the Validator's later work.
+//! requirements, contract, state schema version, adaptation declaration and
+//! implementation binding — are modeled here so a Manifest can carry them, and
+//! the Registry stores a Manifest as declared. The Registry does not yet read
+//! these facts: validating them and judging compatibility is the Resolver's and
+//! the Validator's later work.
+//!
+//! The adaptation declaration carries the highest adaptation level the software
+//! supports, its external side-effect declaration (idempotent or compensable)
+//! and the safe points at which cancellation is safe (`docs/07-execution-model.md`,
+//! RFC 0004 §2, #81, #89, #90). The level is a property of the software unit and
+//! the OS MUST NOT attempt a change beyond it.
 //!
 //! The Capability version and the state schema version are the two
 //! **compatibility values** a Capability records where the one compatibility
@@ -134,6 +141,67 @@ impl Contract {
     }
 }
 
+/// The highest adaptation level a software unit supports (RFC 0004 §2, #81;
+/// `docs/07-execution-model.md`).
+///
+/// The OS MUST know the range of change a piece of software supports and MUST
+/// NOT attempt a change beyond the declared level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdaptationLevel {
+    /// Level 1 — interface adaptation: rearrange the user interface to fit the
+    /// task.
+    Interface,
+    /// Level 2 — workflow adaptation: connect existing functionality and change
+    /// the execution flow.
+    Workflow,
+    /// Level 3 — program adaptation: change or extend the program's behaviour.
+    Program,
+}
+
+/// A Capability's external side-effect declaration (RFC 0004 §2, #81, #89;
+/// `docs/07-execution-model.md`).
+///
+/// A Capability with an external side effect — an API call, a database
+/// transaction — is swapped only when the effect is declared as one of these.
+/// If neither is declared, the swap is rejected. A declaration that is absent
+/// means the Capability declares no external side effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SideEffect {
+    /// Re-running the effect is safe, so drain and retry is acceptable.
+    Idempotent,
+    /// A compensating action is declared, so the effect can be undone.
+    Compensable,
+}
+
+/// A Capability's adaptation declaration (RFC 0004 §2, #81, #89, #90;
+/// `docs/07-execution-model.md`).
+///
+/// Cancellation is cooperative: the runtime issues a cancellation token and the
+/// Capability acknowledges at a **safe point it declares**. A safe point is
+/// named here; its concrete encoding is the wire format's concern (RFC 0005).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdaptationDeclaration {
+    /// The highest adaptation level the software supports.
+    pub level: AdaptationLevel,
+    /// The external side-effect declaration, when the Capability has one.
+    pub side_effect: Option<SideEffect>,
+    /// The named safe cancellation points, in declaration order.
+    pub safe_points: Vec<String>,
+}
+
+impl AdaptationDeclaration {
+    /// Creates an adaptation declaration for the given level, with no side
+    /// effect and no safe points.
+    #[must_use]
+    pub fn new(level: AdaptationLevel) -> Self {
+        Self {
+            level,
+            side_effect: None,
+            safe_points: Vec::new(),
+        }
+    }
+}
+
 /// The Module binding of a Capability (RFC 0004 §2, §3).
 ///
 /// The ABI range is a property of the binding, not of the Capability's identity:
@@ -191,6 +259,12 @@ pub struct ProvidedCapability {
     /// The version of the state the Capability produces (RFC 0004 §2, #85). Its
     /// encoding is the wire format's concern (RFC 0005).
     pub state_schema_version: String,
+    /// The adaptation declaration (RFC 0004 §2, #81, #89, #90), when declared.
+    ///
+    /// A declaration may omit it while the Capability is still inferred or
+    /// abstract (#94); the Registry stores the declaration as given and does not
+    /// require completeness.
+    pub adaptation: Option<AdaptationDeclaration>,
     /// The Module binding, when the Capability is bound to an implementation.
     ///
     /// A declaration may omit the binding while it is still inferred or
@@ -214,6 +288,7 @@ impl ProvidedCapability {
             resources: Vec::new(),
             contract: Contract::default(),
             state_schema_version: String::new(),
+            adaptation: None,
             implementation: None,
         }
     }
@@ -248,8 +323,8 @@ mod tests {
     use adaptive_vm::{AbiDeclaration, AbiVersion};
 
     use super::{
-        Contract, ContractClause, ImplementationBinding, Interface, Manifest, Port,
-        ProvidedCapability, SoftwareIdentity,
+        AdaptationDeclaration, AdaptationLevel, Contract, ContractClause, ImplementationBinding,
+        Interface, Manifest, Port, ProvidedCapability, SideEffect, SoftwareIdentity,
     };
 
     fn capability_id(id: &str) -> adaptive_ir::CapabilityId {
@@ -263,8 +338,8 @@ mod tests {
     #[test]
     fn a_manifest_carries_the_declared_capability_facts() {
         // RFC 0004 §2: a provided Capability declares its version, interface,
-        // dependencies, permissions, resources, contract, state schema version
-        // and implementation binding.
+        // dependencies, permissions, resources, contract, state schema version,
+        // adaptation declaration and implementation binding.
         let mut capability = ProvidedCapability::new(capability_id("csv.reader"), "reads CSV");
         capability.version = "2.1".to_string();
         capability.interface = Interface::new(
@@ -290,6 +365,11 @@ mod tests {
             vec![ContractClause::new("rows", Comparator::Ge, Literal::Int(0))],
         );
         capability.state_schema_version = "1.0".to_string();
+        capability.adaptation = Some(AdaptationDeclaration {
+            level: AdaptationLevel::Workflow,
+            side_effect: Some(SideEffect::Idempotent),
+            safe_points: vec!["after-parse".to_string(), "after-write".to_string()],
+        });
         capability.implementation = Some(ImplementationBinding::new(
             "csv-reader.wasm",
             "rust",
@@ -316,6 +396,13 @@ mod tests {
         assert_eq!(stored.contract.requires.len(), 1);
         assert_eq!(stored.contract.ensures.len(), 1);
         assert_eq!(stored.state_schema_version, "1.0");
+        let adaptation = stored.adaptation.as_ref().expect("adaptation declared");
+        assert_eq!(adaptation.level, AdaptationLevel::Workflow);
+        assert_eq!(adaptation.side_effect, Some(SideEffect::Idempotent));
+        assert_eq!(
+            adaptation.safe_points,
+            vec!["after-parse".to_string(), "after-write".to_string()]
+        );
         assert_eq!(
             stored
                 .implementation
@@ -338,6 +425,16 @@ mod tests {
         assert!(capability.contract.requires.is_empty());
         assert!(capability.contract.ensures.is_empty());
         assert!(capability.state_schema_version.is_empty());
+        assert!(capability.adaptation.is_none());
         assert!(capability.implementation.is_none());
+    }
+
+    #[test]
+    fn an_adaptation_declaration_starts_with_only_a_level() {
+        let adaptation = AdaptationDeclaration::new(AdaptationLevel::Program);
+
+        assert_eq!(adaptation.level, AdaptationLevel::Program);
+        assert!(adaptation.side_effect.is_none());
+        assert!(adaptation.safe_points.is_empty());
     }
 }

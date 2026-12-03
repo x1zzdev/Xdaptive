@@ -23,8 +23,8 @@ mod registry;
 mod resolver;
 
 pub use manifest::{
-    Contract, ContractClause, ImplementationBinding, Interface, Manifest, Port, ProvidedCapability,
-    SoftwareIdentity,
+    AdaptationDeclaration, AdaptationLevel, Contract, ContractClause, ImplementationBinding,
+    Interface, Manifest, Port, ProvidedCapability, SideEffect, SoftwareIdentity,
 };
 pub use registry::Registry;
 pub use resolver::RegistryResolver;
