@@ -6,6 +6,9 @@
 //! ID ([RFC 0006](../../../docs/rfc/0006-capability-registry-resolution-surface.md)).
 //! The Stage 0 resolution surface is exactly that lookup — resolve a Capability ID
 //! to its handle, and index each Manifest's provided Capabilities by Capability ID.
+//! Registering a Manifest for a software ID that is already registered is a
+//! **Manifest update**: the superseding Manifest becomes the software ID's current
+//! Manifest and the provided Capability set is re-indexed.
 //!
 //! The compiler lowers an AIR `plan` through the [`PlanResolver`] seam. A
 //! [`Registry`] resolves Capability IDs; the base Workspace's AIR source resolves

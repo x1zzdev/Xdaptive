@@ -46,3 +46,8 @@ and the workspace skeleton.
   handle, and resolves an AIR plan through the compiler's `PlanResolver` seam by
   composing the Registry (Capability IDs) with the base Workspace's AIR source
   (aliases) (`docs/04-capability-model.md`, RFC 0006).
+- Stage 0 Manifest update re-indexing: `adaptive-registry` supersedes a software
+  ID's current Manifest when a new one is registered, keeps a retained Capability
+  ID's handle, removes a dropped one from resolution (its handle retired, never
+  reused), and gives an introduced one the next handle
+  (`docs/04-capability-model.md`).
