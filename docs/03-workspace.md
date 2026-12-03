@@ -26,6 +26,16 @@ does not force a new version of the data.
 - the Capabilities that are enabled
 - each component's configuration
 - the connections between pieces of software
+- the Workspace's AIR source, including the alias each Capability is bound to
+- the resolved Capability each alias pins
+
+An alias is a workspace-local name declared in AIR and stored with the AIR source:
+a Capability ID resolves against the Software Registry and an alias against the
+base Workspace ([04-capability-model.md](04-capability-model.md),
+[RFC 0006](rfc/0006-capability-registry-resolution-surface.md), #98). A change to
+the Registry alone does not advance the software-configuration version; only a
+composition change applied through the transaction does
+([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 ### Workflow state
 

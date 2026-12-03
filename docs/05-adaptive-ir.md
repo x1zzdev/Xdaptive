@@ -279,8 +279,12 @@ migration       = "migrate", identifier, "->", identifier, [ "by", "re-derive" ]
 ```
 
 A document begins with its **schema version** and declares a workspace or a plan.
-A Capability is **bound** to an alias and never written in AIR; a connection is
-an explicit `connect` edge; a gate is a typed comparison over a port; a contract
+A Capability is **referenced** by its **Capability ID** — the qualified name its
+Manifest declares — and **bound** to a workspace-local **alias**, never written in
+AIR; the alias resolves to the Capability ID, and the Capability ID resolves against
+the Software Registry ([04-capability-model.md](04-capability-model.md),
+[RFC 0006](rfc/0006-capability-registry-resolution-surface.md), #98). A connection
+is an explicit `connect` edge; a gate is a typed comparison over a port; a contract
 is `requires`/`ensures` inside a Capability body. The type system and the
 permission/resource declarations are specified in
 [RFC 0003](rfc/0003-air-grammar-and-type-system.md).

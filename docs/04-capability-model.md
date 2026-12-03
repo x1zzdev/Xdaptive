@@ -179,6 +179,30 @@ and encoding are a wire concern, settled by RFC 0005.
 The registry stores manifests and makes them queryable. A Capability is resolved
 against the registry, never against a hard-coded list.
 
+A Capability is referenced by its **Capability ID** — the qualified name its
+Manifest declares (`csv.reader`) — and the registry resolves that ID to a stable
+internal **handle**, the identity a lowered plan carries
+([06-adaptive-compiler.md](06-adaptive-compiler.md)). AIR never names the registry;
+it names a Capability ID, and the registry is the lookup behind it. The Stage 0
+resolution surface is exactly that lookup; the structured discovery surface a model
+queries (#75) is a later addition and MUST NOT change the resolution result.
+
+An **alias** is not a registry concept. An alias is a workspace-local name declared
+in AIR (`capability csv.reader as reader`), stored with the Workspace's AIR source
+and bound to one Capability ID; it carries no version or compatibility meaning and
+is never resolved by the registry. A `replace <alias>` resolves against the base
+Workspace, and the Capability ID it names resolves against the registry. Resolution
+is a validation-time, **fail-closed** step: an unresolved Capability ID or alias is
+an error, never a guess, and the runtime does not invent the mapping
+([10-adaptation-transactions.md](10-adaptation-transactions.md),
+[RFC 0006](rfc/0006-capability-registry-resolution-surface.md), #98).
+
+A registry change — registering or updating a manifest — MUST NOT by itself change
+any Workspace's version or composition. A Workspace pins the resolved Capability it
+bound, so a registry change alters only what a future resolution finds; adopting a
+different Capability is an explicit composition change applied through the
+transaction.
+
 The registry MUST record, for each manifest, its origin and an integrity
 reference, so a manifest cannot be silently substituted. `Open question:` the
 integrity mechanism (hash pinning, signing) is not yet chosen.

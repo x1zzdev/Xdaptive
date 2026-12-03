@@ -100,6 +100,13 @@ type system and the async policy complete the execution semantics.
   `CompatibleWithLimitations`, `RequiresAdapter`, `Incompatible` — computed and
   owned by the Resolver (#97); a Manifest declares requirements and offers, and
   never asserts its own compatibility.
+- **AIR references a Capability by its Capability ID, and the Registry resolves it
+  to a handle** (#98); an **alias** is a workspace-local name stored in the AIR
+  source, bound to one Capability ID and carrying no version or compatibility
+  meaning, and the Registry never resolves an alias. Resolution is a
+  validation-time, fail-closed step in the resolver layer, the lowered plan carries
+  handles only, and a registry change does not by itself advance a Workspace
+  version ([RFC 0006](rfc/0006-capability-registry-resolution-surface.md)).
 
 ### Compiler, ABI and VM
 

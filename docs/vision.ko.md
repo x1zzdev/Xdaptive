@@ -1834,3 +1834,32 @@ Software Manifest의 **논리 구조**와 **Capability 호환성 관계**를 RFC
   Resolver는 Manifest 안의 판정을 신뢰하지 않는다.
 
 상세 근거: `docs/rfc/0004-manifest-schema-and-compatibility.md`.
+
+# 부록 L. 2026-12-03 Registry 해석 표면·별칭 바인딩 모델 확정 (RFC 0006, #98)
+
+Registry의 **해석 표면**과 **별칭(alias) 바인딩 모델**을 RFC 0006으로 확정했다.
+권위 문서는 `docs/04-capability-model.md`, 결정 기록은
+`docs/rfc/0006-capability-registry-resolution-surface.md`. RFC 0004가 유보한
+"Registry 질의 표면(#75)"을 해소한다.
+
+- **참조(#98).** AIR는 Registry를 직접 이름 짓지 않는다. Capability는 Manifest가
+  선언한 **Capability ID**(정규화 이름, `csv.reader`)로 참조되고, Registry가 그
+  ID를 안정적인 내부 **핸들**로 해석한다. Stage 0 해석 표면은 이 조회 하나이며,
+  모델이 질의하는 구조화 탐색 표면(#75, tool calling)은 후속이고 해석 결과를
+  바꾸지 않는다.
+- **별칭.** 별칭은 AIR에 선언되는 **Workspace 지역 이름**(`capability csv.reader
+  as reader`)으로, Workspace의 **AIR 소스**에 저장되고 하나의 Capability ID에
+  바인딩된다. 버전·계약·호환성 의미를 갖지 않으며 **Registry는 별칭을 모른다.**
+  `replace <alias>`는 기반 Workspace에서, Capability ID는 Registry에서 해석한다.
+- **해석·실패.** 해석은 검증 단계(의존성 검사·plan 하강)에서 **fail closed**로
+  일어나고, 미해결 ID·별칭과 같은 스코프의 별칭 중복은 오류다. 런타임은 매핑을
+  만들어내지 않는다.
+- **plan 반영.** 하강된 plan은 **핸들만** 담는다(`Bind(handle)`,
+  `Replace { from, to }`). 이름·별칭·버전·Manifest는 담지 않는다. 별칭 바인딩은
+  Workspace의 AIR 소스에 남는다.
+- **Registry 변경과 버전.** Registry 변경(Manifest 등록·갱신)은 그 자체로 어떤
+  Workspace의 버전·구성을 바꾸지 않는다. Workspace는 해석된 Capability를 고정하며,
+  Capability 채택은 트랜잭션을 거치는 명시적 구성 변경으로만
+  software-configuration 버전을 올린다.
+
+상세 근거: `docs/rfc/0006-capability-registry-resolution-surface.md`.

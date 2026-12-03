@@ -206,11 +206,14 @@ the runtime ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 A plan names Capabilities by their dotted identity and by alias. Resolving those
 names to the registered Capability ids is the Registry's job
-([04-capability-model.md](04-capability-model.md), #75). The compiler depends only
-on a **resolver seam** — it MUST NOT depend on a Registry implementation — and
-reports an unresolved identity as a compile error rather than guessing it. The
-lowered plan carries the composition changes only; the Workspace version increment
-is applied by the runtime at commit
+([04-capability-model.md](04-capability-model.md), #75): the dotted identity
+resolves against the **Registry**, while the alias resolves against the **base
+Workspace's AIR source** — the Registry does not know aliases
+([RFC 0006](rfc/0006-capability-registry-resolution-surface.md), #98). The compiler
+depends only on a **resolver seam** — it MUST NOT depend on a Registry
+implementation — and reports an unresolved identity as a compile error rather than
+guessing it. The lowered plan carries the composition changes only; the Workspace
+version increment is applied by the runtime at commit
 ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 ## Implementation languages

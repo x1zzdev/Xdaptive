@@ -87,7 +87,10 @@ identities and aliases to the Workspace's Capabilities is the Registry's job
 ([04-capability-model.md](04-capability-model.md), #75), and the compiler performs
 that lowering before the plan reaches the runtime
 ([06-adaptive-compiler.md](06-adaptive-compiler.md)); the runtime does not invent
-the mapping.
+the mapping. The plan carries **handles only** — a Capability ID resolves against
+the Registry and an alias against the base Workspace's AIR source, and the plan
+carries neither names nor aliases
+([RFC 0006](rfc/0006-capability-registry-resolution-surface.md), #98).
 
 The plan carries the composition changes only. The Workspace version increment is
 decided and applied at **commit** (step 6), so a plan that is previewed, or one
