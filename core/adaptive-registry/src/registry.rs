@@ -20,6 +20,13 @@ use crate::manifest::Manifest;
 /// (`docs/04-capability-model.md`). The handle is local to this registry instance
 /// and is **not** a persistent Capability identity — the Capability ID, the
 /// qualified name, is.
+///
+/// The handle map is **not persisted**: a registry rebuilt from the same
+/// Manifests in the same registration order re-derives the same handles, so the
+/// handles are deterministic for an unchanged registration order and MAY differ
+/// when the order changes. A lowered plan is therefore valid only against the
+/// registry instance that produced it (`docs/04-capability-model.md`, Stage 0
+/// handle reload and persistence).
 #[derive(Debug, Default)]
 pub struct Registry {
     next_handle: u64,
@@ -141,5 +148,51 @@ mod tests {
         let registry = Registry::new();
         assert!(registry.is_empty());
         assert_eq!(registry.resolve_capability(&capability("csv.reader")), None);
+    }
+
+    #[test]
+    fn the_same_registration_order_rederives_the_same_handles() {
+        // The handle map is not persisted: a registry rebuilt from the same
+        // Manifests in the same registration order re-derives identical handles
+        // (docs/04-capability-model.md, Stage 0 handle reload and persistence).
+        let build = || {
+            let mut registry = Registry::new();
+            registry.register(manifest("csv", &["csv.reader"]));
+            registry.register(manifest("stats", &["stats.mean"]));
+            registry
+        };
+        let first = build();
+        let second = build();
+
+        assert_eq!(
+            first.resolve_capability(&capability("csv.reader")),
+            second.resolve_capability(&capability("csv.reader"))
+        );
+        assert_eq!(
+            first.resolve_capability(&capability("stats.mean")),
+            second.resolve_capability(&capability("stats.mean"))
+        );
+    }
+
+    #[test]
+    fn a_different_registration_order_rederives_different_handles() {
+        // Cross-order stability is not promised: the same Capability IDs
+        // registered in a different order receive different handles.
+        let mut forward = Registry::new();
+        forward.register(manifest("csv", &["csv.reader"]));
+        forward.register(manifest("stats", &["stats.mean"]));
+
+        let mut reversed = Registry::new();
+        reversed.register(manifest("stats", &["stats.mean"]));
+        reversed.register(manifest("csv", &["csv.reader"]));
+
+        assert_eq!(
+            forward.resolve_capability(&capability("csv.reader")),
+            Some(CapabilityId::new(1))
+        );
+        assert_eq!(
+            reversed.resolve_capability(&capability("csv.reader")),
+            Some(CapabilityId::new(2))
+        );
     }
 }
