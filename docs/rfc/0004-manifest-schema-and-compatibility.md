@@ -109,10 +109,21 @@ These are frozen:
 | **state schema version** | the version of the state it produces (#85) |
 | **adaptation declaration** | the adaptation level, the side-effect declaration (idempotent or compensable) and the safe points (#81, #89, #90) |
 | **implementation binding** | the Module that implements it, the implementation language, and the ABI range (§3) |
-| **UI extension points** and **API/IPC interface** | how it attaches to the interface layer and how it is called |
+| **UI extension points** | zero or more named surfaces through which the Capability attaches to the interface layer; each has a name and a kind (`panel` or `control`) |
+| **API/IPC interface** | how the Capability is called: a mode (`in-process` or `ipc`) and, for `ipc`, an optional endpoint descriptor |
 
 A Capability is declared **once**, in its Manifest. AIR binds a Capability by
 Capability ID and MUST NOT restate its types, permissions or resources (#95).
+
+The **UI extension points** and the **API/IPC interface** are declaration only at
+Stage 0. The interface composition in AIR names the panels and binds Capabilities
+to them ([RFC 0003](0003-air-grammar-and-type-system.md)); the UI Composition
+Layer decides which panels are shown, and an extension point tells it what the
+Capability can render. Its **kind** is the closed Stage 0 set `panel` and
+`control`. The API/IPC **mode** is `in-process` (called within the process) or
+`ipc` (called across an IPC boundary); an `ipc` interface MAY carry an
+**endpoint** descriptor. The transport, protocol and endpoint encoding are not
+frozen here — they are the wire format's concern (RFC 0005).
 
 ### 3 · ABI requirement and support range
 

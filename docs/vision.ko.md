@@ -1886,3 +1886,22 @@ Registry의 **해석 표면**과 **별칭(alias) 바인딩 모델**을 RFC 0006�
   software-configuration 버전을 올린다.
 
 상세 근거: `docs/rfc/0006-capability-registry-resolution-surface.md`.
+
+# 부록 M. 2026-12-03 Manifest의 UI 확장점·API/IPC 인터페이스 논리 구조 확정 (#99)
+
+Capability가 선언하는 **UI 확장점**과 **API/IPC 인터페이스**의 논리 구조를
+RFC 0004 §2에 동결했다. 권위 문서는 `docs/04-capability-model.md`, 결정 기록은
+`docs/rfc/0004-manifest-schema-and-compatibility.md`. 둘 다 Stage 0에서는 **선언
+전용**이며, 엔드포인트 인코딩은 RFC 0005(ABI 와이어 포맷)로 유보한다.
+
+- **UI 확장점.** Capability는 인터페이스 계층에 붙는 방식을 **이름 있는 표면**의
+  목록으로 선언한다. 각 확장점은 `name`(Capability 지역 이름)과 `kind`를 가지며,
+  `kind`는 Stage 0 닫힌 어휘 `panel`·`control` 중 하나다. AIR의 인터페이스 구성이
+  패널을 이름 짓고 Capability를 패널에 바인딩하며, UI Composition Layer가 어떤
+  패널을 표시할지 결정한다. 확장점은 Capability가 무엇을 그릴 수 있는지 알려준다.
+- **API/IPC 인터페이스.** Capability가 어떻게 호출되는지를 선언한다: `mode`는
+  `in-process`(프로세스 내부 호출) 또는 `ipc`(IPC 경계 너머 호출)이고, `ipc`는
+  선택적 `endpoint` 서술자를 가질 수 있다. 전송·프로토콜·엔드포인트 인코딩은 여기서
+  동결하지 않고 와이어 포맷의 소관으로 둔다.
+
+상세 근거: `docs/rfc/0004-manifest-schema-and-compatibility.md`.

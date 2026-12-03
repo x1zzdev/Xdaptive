@@ -107,6 +107,11 @@ type system and the async policy complete the execution semantics.
   validation-time, fail-closed step in the resolver layer, the lowered plan carries
   handles only, and a registry change does not by itself advance a Workspace
   version ([RFC 0006](rfc/0006-capability-registry-resolution-surface.md)).
+- A Capability declares its **UI extension points** and its **API/IPC interface**
+  (#99): named interface-layer surfaces, each with a `panel` or `control` kind,
+  and a call mode (`in-process` or `ipc`) with an optional endpoint descriptor.
+  Both are declaration only at Stage 0; the endpoint encoding is the wire format's
+  concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
 ### Compiler, ABI and VM
 

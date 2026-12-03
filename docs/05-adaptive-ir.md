@@ -176,7 +176,10 @@ declared as a name (`cpu`, `memory`, `gpu`, `power`), an amount and a unit.
 AIR declares **which panels exist and how they relate to Capabilities** (#52). It
 does not describe layout, animation or interaction logic; those belong to the UI
 Composition Layer ([02-architecture.md](02-architecture.md)). AIR stays small by
-not absorbing the presentation layer.
+not absorbing the presentation layer. A Capability declares the UI surfaces it
+can fill as its **UI extension points** in its Manifest
+([04-capability-model.md](04-capability-model.md), #99); AIR names the panels and
+binds Capabilities to them, and the composition layer matches the two.
 
 ## Contracts
 
