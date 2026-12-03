@@ -118,6 +118,10 @@ type system and the async policy complete the execution semantics.
 - **Incremental compilation** per Capability plus dependents, with a local
   content-addressed cache (#25, #26).
 - LLVM is the first native backend; Cranelift is compared later (#21).
+- **The Stage 0 lowering target is the gate**, the only computation AIR carries:
+  a gate lowers to a verified bytecode module returning `Bool`, using the existing
+  instruction set (a `String` or `Bool`-ordering comparison is rejected). The
+  runtime evaluates a gate before running a gated Capability, **fail-closed**.
 
 ### Runtime, state and swap
 

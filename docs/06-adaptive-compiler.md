@@ -157,6 +157,45 @@ boundary is shaped so a later executor can return before resolution without a
 protocol change. Large-data handles, the trace context and the asynchronous
 result handle are specified by the ABI wire format (RFC 0005).
 
+### Stage 0 lowering: the gate module
+
+AIR is a declarative DSL with no executable logic, so the only computation it
+carries is an **assertion** — a gate (`when`) or a contract (`requires`/`ensures`)
+— which is a single typed comparison over a port
+([05-adaptive-ir.md](05-adaptive-ir.md)). The first thing the Stage 0 compiler
+lowers is therefore a **gate**; a contract is representation only until Stage 3
+([RFC 0002](rfc/0002-stage0-execution-contract.md), #18).
+
+A gate `alias.port <comparator> literal` lowers to a module whose single
+parameter is the port value and whose result is a `Bool`. The parameter's type is
+the literal's type, because an assertion compares the port and the literal at one
+type; the module declares `result: Bool` and the verifier enforces it. The module
+decides **whether** a Capability runs; it never contains the Capability's
+execution logic.
+
+The comparison is expressed with the existing instruction set — no instruction is
+added for Stage 0:
+
+| Comparator | `Int` / `Float` | `Bool` |
+|---|---|---|
+| `==` | `eq_int` / `eq_float` | branch |
+| `!=` | `eq`, then invert on the false path | branch |
+| `<` | `lt_int` / `lt_float` | rejected |
+| `<=` | `lt`, then `eq` on the false path | rejected |
+| `>` | `lt` with the operands swapped | rejected |
+| `>=` | `<=` with the operands swapped | rejected |
+
+A **`String` comparison** and an **ordering comparison over a `Bool`** are not
+lowerable at Stage 0: the compiler rejects them rather than emit code it cannot
+verify. The compiler verifies every module it emits before returning it, so an
+unverifiable plan is a failure, not a warning (see *The compiler is the trust
+boundary*, below).
+
+The runtime evaluates a gated Capability's gate module first and runs the
+Capability only when the gate returns `true`. A gate error and a Capability error
+are distinct, and a gate error MUST NOT fall back to running the Capability — the
+decision is **fail-closed** ([07-execution-model.md](07-execution-model.md)).
+
 ## Implementation languages
 
 The compiler does not privilege one implementation language

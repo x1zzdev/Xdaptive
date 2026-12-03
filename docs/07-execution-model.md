@@ -74,6 +74,17 @@ The module ABI is fixed from the start; Stage 0 defines a minimal skeleton with 
 version field ([16-open-questions.md](16-open-questions.md), #22). See
 [06-adaptive-compiler.md](06-adaptive-compiler.md) for what the ABI MUST define.
 
+### Conditional execution
+
+A Capability may carry a **gate** — a typed comparison over a port
+([05-adaptive-ir.md](05-adaptive-ir.md)). The compiler lowers a gate to a
+bytecode module ([06-adaptive-compiler.md](06-adaptive-compiler.md)), and the
+runtime evaluates that module **before** running the Capability: the Capability
+runs only when the gate returns `true`. A gate decides *whether* a Capability
+runs; it never carries the Capability's execution logic. A gate error and a
+Capability error are distinct, and a gate error MUST NOT fall back to running the
+Capability — the decision is **fail-closed**.
+
 ## Preserving state across a change
 
 The hardest requirement: when a running program's structure changes, the existing
