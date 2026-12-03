@@ -103,6 +103,14 @@ external engine (Polars, Arrow) can be connected as a Capability later. In Stage
 1 and beyond, the same interface is used to attach external engines, so the
 project gains its own technology **and** the ecosystem's performance.
 
+The reference engine lives in `execution/adaptive-data-engine`. It exposes the
+interface the OS needs and nothing more: an incremental `step` over the rows, a
+`Statistics` result (mean, variance, correlation), and a plain-data
+`EngineState` that carries the processing position and the accumulated
+statistics. Because the state is plain data, a snapshot is a copy and a restore
+resumes the pass without re-reading the input — the property the swap scenario
+depends on.
+
 ## What the PoC must not depend on
 
 The PoC does **not** need AI. It MUST be built and demonstrated with AIR and the
