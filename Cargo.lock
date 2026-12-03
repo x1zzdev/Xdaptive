@@ -28,6 +28,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "adaptive-registry"
+version = "0.1.0"
+dependencies = [
+ "adaptive-compiler",
+ "adaptive-core",
+ "adaptive-ir",
+ "adaptive-workspace-runtime",
+]
+
+[[package]]
 name = "adaptive-vm"
 version = "0.1.0"
 

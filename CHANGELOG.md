@@ -41,3 +41,8 @@ and the workspace skeleton.
   plan as a snapshot-stage-test-commit sequence against a candidate copy and
   rolls back on failure, so a failed change leaves the Workspace at its previous
   version (`docs/10-adaptation-transactions.md`).
+- Stage 0 Capability Registry: `adaptive-registry` indexes each registered
+  Manifest's provided Capabilities by Capability ID, assigns each a sequential
+  handle, and resolves an AIR plan through the compiler's `PlanResolver` seam by
+  composing the Registry (Capability IDs) with the base Workspace's AIR source
+  (aliases) (`docs/04-capability-model.md`, RFC 0006).

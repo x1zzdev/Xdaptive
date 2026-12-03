@@ -4,6 +4,7 @@ members = [
     "adaptation/adaptive-compiler",
     "adaptation/adaptive-ir",
     "core/adaptive-core",
+    "core/adaptive-registry",
     "core/workspace-runtime",
     "execution/adaptive-data-engine",
     "execution/adaptive-vm",
@@ -23,6 +24,7 @@ authors = ["Jangseowoo (x1zz) <ax1s@x1zz.com>"]
 adaptive-compiler = { path = "adaptation/adaptive-compiler", version = "0.1.0" }
 adaptive-core = { path = "core/adaptive-core", version = "0.1.0" }
 adaptive-ir = { path = "adaptation/adaptive-ir", version = "0.1.0" }
+adaptive-registry = { path = "core/adaptive-registry", version = "0.1.0" }
 adaptive-vm = { path = "execution/adaptive-vm", version = "0.1.0" }
 adaptive-workspace-runtime = { path = "core/workspace-runtime", version = "0.1.0" }
 

@@ -1,0 +1,21 @@
+[package]
+name = "adaptive-registry"
+description = "The manifest-backed Capability Registry: it resolves a Capability ID to a handle (docs/04-capability-model.md)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adaptive-compiler.workspace = true
+adaptive-core.workspace = true
+adaptive-ir.workspace = true
+
+[dev-dependencies]
+adaptive-workspace-runtime.workspace = true

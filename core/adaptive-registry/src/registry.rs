@@ -1,0 +1,145 @@
+//! The manifest-backed Capability Registry.
+//!
+//! The Registry is the authority for which Capability IDs exist. It indexes each
+//! registered Manifest's provided Capabilities by Capability ID and assigns each a
+//! handle (`docs/04-capability-model.md`, RFC 0006). It resolves a Capability ID
+//! only: an alias is a workspace-local name the Registry never knows.
+
+use std::collections::HashMap;
+
+use adaptive_core::CapabilityId;
+use adaptive_ir::CapabilityId as AirCapabilityId;
+
+use crate::manifest::Manifest;
+
+/// The authority that resolves a Capability ID to a handle.
+///
+/// It indexes each registered Manifest's provided Capabilities by Capability ID
+/// and assigns each a handle **sequentially**, in registration order, starting at
+/// one; a Capability ID that is already registered keeps its existing handle
+/// (`docs/04-capability-model.md`). The handle is local to this registry instance
+/// and is **not** a persistent Capability identity — the Capability ID, the
+/// qualified name, is.
+#[derive(Debug, Default)]
+pub struct Registry {
+    next_handle: u64,
+    handles: HashMap<String, CapabilityId>,
+    manifests: Vec<Manifest>,
+}
+
+impl Registry {
+    /// Creates an empty registry.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a Manifest and indexes its provided Capabilities.
+    ///
+    /// A Capability ID already registered keeps its existing handle; the Manifest
+    /// is still recorded.
+    pub fn register(&mut self, manifest: Manifest) {
+        for provided in &manifest.capabilities {
+            let key = provided.id.to_string();
+            if !self.handles.contains_key(&key) {
+                self.next_handle += 1;
+                self.handles
+                    .insert(key, CapabilityId::new(self.next_handle));
+            }
+        }
+        self.manifests.push(manifest);
+    }
+
+    /// Resolves a Capability ID to its handle, or `None` if it is not registered.
+    #[must_use]
+    pub fn resolve_capability(&self, capability: &AirCapabilityId) -> Option<CapabilityId> {
+        self.handles.get(&capability.to_string()).copied()
+    }
+
+    /// The registered Manifests, in registration order.
+    #[must_use]
+    pub fn manifests(&self) -> &[Manifest] {
+        &self.manifests
+    }
+
+    /// The number of distinct Capability IDs the registry has indexed.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.handles.len()
+    }
+
+    /// Whether the registry has indexed no Capability ID.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.handles.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use adaptive_core::CapabilityId;
+    use adaptive_ir::CapabilityId as AirCapabilityId;
+
+    use super::Registry;
+    use crate::manifest::{Manifest, ProvidedCapability, SoftwareIdentity};
+
+    fn capability(id: &str) -> AirCapabilityId {
+        AirCapabilityId::new(id.split('.').map(str::to_string).collect())
+    }
+
+    fn manifest(software: &str, capabilities: &[&str]) -> Manifest {
+        Manifest::new(
+            SoftwareIdentity::new(software, software, "1.0.0"),
+            capabilities
+                .iter()
+                .map(|id| ProvidedCapability::new(capability(id), format!("provides {id}")))
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn handles_are_assigned_sequentially_in_registration_order() {
+        let mut registry = Registry::new();
+        registry.register(manifest("csv", &["csv.reader"]));
+        registry.register(manifest("stats", &["stats.correlation", "stats.mean"]));
+
+        assert_eq!(
+            registry.resolve_capability(&capability("csv.reader")),
+            Some(CapabilityId::new(1))
+        );
+        assert_eq!(
+            registry.resolve_capability(&capability("stats.correlation")),
+            Some(CapabilityId::new(2))
+        );
+        assert_eq!(
+            registry.resolve_capability(&capability("stats.mean")),
+            Some(CapabilityId::new(3))
+        );
+        assert_eq!(registry.len(), 3);
+    }
+
+    #[test]
+    fn a_duplicate_capability_id_keeps_its_handle() {
+        let mut registry = Registry::new();
+        registry.register(manifest("csv-a", &["csv.reader"]));
+        registry.register(manifest("csv-b", &["csv.reader", "csv.writer"]));
+
+        assert_eq!(
+            registry.resolve_capability(&capability("csv.reader")),
+            Some(CapabilityId::new(1))
+        );
+        assert_eq!(
+            registry.resolve_capability(&capability("csv.writer")),
+            Some(CapabilityId::new(2))
+        );
+        assert_eq!(registry.len(), 2);
+        assert_eq!(registry.manifests().len(), 2);
+    }
+
+    #[test]
+    fn an_unregistered_capability_is_unresolved() {
+        let registry = Registry::new();
+        assert!(registry.is_empty());
+        assert_eq!(registry.resolve_capability(&capability("csv.reader")), None);
+    }
+}
