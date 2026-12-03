@@ -103,13 +103,22 @@ external engine (Polars, Arrow) can be connected as a Capability later. In Stage
 1 and beyond, the same interface is used to attach external engines, so the
 project gains its own technology **and** the ecosystem's performance.
 
-The reference engine lives in `execution/adaptive-data-engine`. It exposes the
-interface the OS needs and nothing more: an incremental `step` over the rows, a
-`Statistics` result (mean, variance, correlation), and a plain-data
-`EngineState` that carries the processing position and the accumulated
-statistics. Because the state is plain data, a snapshot is a copy and a restore
-resumes the pass without re-reading the input — the property the swap scenario
-depends on.
+The interface is a trait (`DataEngine`) the runtime drives, and it exposes what
+the OS needs and nothing more: an incremental `step` over the rows, a
+`Statistics` result (mean, variance, correlation), and an **opaque state
+boundary**. `get_state` returns a snapshot and `set_state` restores one; the
+runtime moves that snapshot but never inspects it
+([07-execution-model.md](07-execution-model.md)). The trait's `State` and `Error`
+are associated types, so each engine carries its own state representation and its
+own faults and the runtime stays generic over both.
+
+The reference engine lives in `execution/adaptive-data-engine`. Its `State` is
+the plain-data `EngineState` that carries the processing position and the
+accumulated statistics. Because the state is plain data, a snapshot is a copy and
+a restore resumes the pass without re-reading the input — the property the swap
+scenario depends on. An external engine MAY use an opaque handle as its `State`
+instead, as long as that state passes the state-integrity layer against its own
+representation.
 
 ## What the PoC must not depend on
 
