@@ -3,12 +3,19 @@
 //! A Manifest declares a software unit and the Capabilities it provides
 //! (`docs/04-capability-model.md`, RFC 0004). The Registry's Stage 0 resolution
 //! surface needs only the software identity and each provided Capability's
-//! Capability ID; the remaining frozen facts — the Capability's interface,
-//! dependencies, declared permissions, resource requirements, contract and
-//! implementation binding — are modeled here so a Manifest can carry them, and
-//! the Registry stores a Manifest as declared. The Registry does not yet read
-//! these facts: validating them and judging compatibility is the Resolver's and
-//! the Validator's later work.
+//! Capability ID; the remaining frozen facts — the Capability's Capability
+//! version, interface, dependencies, declared permissions, resource
+//! requirements, contract, state schema version and implementation binding — are
+//! modeled here so a Manifest can carry them, and the Registry stores a Manifest
+//! as declared. The Registry does not yet read these facts: validating them and
+//! judging compatibility is the Resolver's and the Validator's later work.
+//!
+//! The Capability version and the state schema version are the two
+//! **compatibility values** a Capability records where the one compatibility
+//! matrix reads them (`docs/04-capability-model.md`, #85): the first is the
+//! version of its interface, the second of the state it produces. Their concrete
+//! encoding is the wire format's concern (RFC 0004 §6, RFC 0005), so they are
+//! carried as declared strings here.
 //!
 //! The interface's port types, the permissions, the resources and the contract
 //! comparisons reuse AIR's frozen vocabulary (RFC 0003 §4, §6) so a Manifest and
@@ -168,6 +175,9 @@ pub struct ProvidedCapability {
     pub id: CapabilityId,
     /// What the Capability does.
     pub description: String,
+    /// The version of the Capability's interface (RFC 0004 §2, #85). Its
+    /// encoding is the wire format's concern (RFC 0005).
+    pub version: String,
     /// The Capability's input and output ports.
     pub interface: Interface,
     /// The other Capabilities it depends on.
@@ -178,6 +188,9 @@ pub struct ProvidedCapability {
     pub resources: Vec<Resource>,
     /// The Capability's contract: preconditions and postconditions (#18).
     pub contract: Contract,
+    /// The version of the state the Capability produces (RFC 0004 §2, #85). Its
+    /// encoding is the wire format's concern (RFC 0005).
+    pub state_schema_version: String,
     /// The Module binding, when the Capability is bound to an implementation.
     ///
     /// A declaration may omit the binding while it is still inferred or
@@ -194,11 +207,13 @@ impl ProvidedCapability {
         Self {
             id,
             description: description.into(),
+            version: String::new(),
             interface: Interface::default(),
             dependencies: Vec::new(),
             permissions: Vec::new(),
             resources: Vec::new(),
             contract: Contract::default(),
+            state_schema_version: String::new(),
             implementation: None,
         }
     }
@@ -247,9 +262,11 @@ mod tests {
 
     #[test]
     fn a_manifest_carries_the_declared_capability_facts() {
-        // RFC 0004 §2: a provided Capability declares its interface, dependencies,
-        // permissions, resources, contract and implementation binding.
+        // RFC 0004 §2: a provided Capability declares its version, interface,
+        // dependencies, permissions, resources, contract, state schema version
+        // and implementation binding.
         let mut capability = ProvidedCapability::new(capability_id("csv.reader"), "reads CSV");
+        capability.version = "2.1".to_string();
         capability.interface = Interface::new(
             vec![Port::new("path", named_type("String"))],
             vec![Port::new("rows", named_type("csv::Row"))],
@@ -272,6 +289,7 @@ mod tests {
             )],
             vec![ContractClause::new("rows", Comparator::Ge, Literal::Int(0))],
         );
+        capability.state_schema_version = "1.0".to_string();
         capability.implementation = Some(ImplementationBinding::new(
             "csv-reader.wasm",
             "rust",
@@ -289,6 +307,7 @@ mod tests {
 
         let stored = &manifest.capabilities[0];
         assert_eq!(stored, &capability);
+        assert_eq!(stored.version, "2.1");
         assert_eq!(stored.interface.inputs[0].name, "path");
         assert_eq!(stored.interface.outputs[0].name, "rows");
         assert_eq!(stored.dependencies, vec![capability_id("io.open")]);
@@ -296,6 +315,7 @@ mod tests {
         assert_eq!(stored.resources.len(), 1);
         assert_eq!(stored.contract.requires.len(), 1);
         assert_eq!(stored.contract.ensures.len(), 1);
+        assert_eq!(stored.state_schema_version, "1.0");
         assert_eq!(
             stored
                 .implementation
@@ -309,6 +329,7 @@ mod tests {
     fn a_minimal_declaration_has_no_other_facts() {
         let capability = ProvidedCapability::new(capability_id("csv.reader"), "reads CSV");
 
+        assert!(capability.version.is_empty());
         assert!(capability.interface.inputs.is_empty());
         assert!(capability.interface.outputs.is_empty());
         assert!(capability.dependencies.is_empty());
@@ -316,6 +337,7 @@ mod tests {
         assert!(capability.resources.is_empty());
         assert!(capability.contract.requires.is_empty());
         assert!(capability.contract.ensures.is_empty());
+        assert!(capability.state_schema_version.is_empty());
         assert!(capability.implementation.is_none());
     }
 }
