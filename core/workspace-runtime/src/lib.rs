@@ -20,4 +20,6 @@ mod executor;
 mod lifecycle;
 
 pub use executor::{ExecutionError, Executor, InProcessExecutor, Trust};
-pub use lifecycle::{Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime};
+pub use lifecycle::{
+    GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
+};

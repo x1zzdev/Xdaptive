@@ -16,7 +16,7 @@
 use core::fmt;
 
 use adaptive_core::{CapabilityId, Workspace, WorkspaceId, WorkspaceVersion};
-use adaptive_vm::{CallContext, Value, VerifiedModule};
+use adaptive_vm::{CallContext, Value, ValueType, VerifiedModule};
 
 use crate::executor::{ExecutionError, Executor, Trust};
 
@@ -156,6 +156,15 @@ pub enum RuntimeError {
     Lifecycle(LifecycleError),
     /// The execution backend rejected or failed the module call.
     Execution(ExecutionError),
+    /// The gate module call failed; the gated Capability was **not** run.
+    Gate(ExecutionError),
+    /// The gate module did not return a `Bool`; the gated Capability was **not**
+    /// run. The verifier makes this unreachable for a compiled gate, but it is
+    /// reported rather than trusted.
+    GateResult {
+        /// The type the gate returned, or `None` when it returned nothing.
+        found: Option<ValueType>,
+    },
 }
 
 impl fmt::Display for RuntimeError {
@@ -163,6 +172,13 @@ impl fmt::Display for RuntimeError {
         match self {
             Self::Lifecycle(error) => write!(f, "{error}"),
             Self::Execution(error) => write!(f, "{error}"),
+            Self::Gate(error) => write!(f, "gate call failed: {error}"),
+            Self::GateResult { found: Some(ty) } => {
+                write!(f, "gate must return Bool, found {ty}")
+            }
+            Self::GateResult { found: None } => {
+                f.write_str("gate must return Bool, found no result")
+            }
         }
     }
 }
@@ -179,6 +195,15 @@ impl From<ExecutionError> for RuntimeError {
     fn from(error: ExecutionError) -> Self {
         Self::Execution(error)
     }
+}
+
+/// The outcome of a gated Capability execution.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GateOutcome {
+    /// The gate passed and the Capability ran, producing this result.
+    Executed(Option<Value>),
+    /// The gate blocked the Capability; it did not run.
+    Blocked,
 }
 
 /// The runtime that manages one Workspace's lifecycle and execution.
@@ -237,6 +262,50 @@ impl<E: Executor> WorkspaceRuntime<E> {
         let result = self.executor.execute(module, trust, args, context)?;
         self.lifecycle = Lifecycle::Running;
         Ok(result)
+    }
+
+    /// **Execute** a gated Capability: run its gate first, then the Capability.
+    ///
+    /// The `gate` module is evaluated through the execution interface with
+    /// [`Trust::Trusted`] (a gate is compiler-generated). The Capability runs
+    /// only when the gate returns `true`; a `false` result blocks it and leaves
+    /// the lifecycle phase unchanged. A gate error is reported as
+    /// [`RuntimeError::Gate`] and a non-`Bool` result as
+    /// [`RuntimeError::GateResult`]; in both cases the Capability is **not** run
+    /// (fail-closed, `docs/06-adaptive-compiler.md`).
+    ///
+    /// # Errors
+    ///
+    /// Fails when the Workspace is not configured, when the gate call fails,
+    /// when the gate does not return a `Bool`, or when the Capability call fails.
+    pub fn execute_gated(
+        &mut self,
+        gate: &VerifiedModule<'_>,
+        gate_args: &[Value],
+        module: &VerifiedModule<'_>,
+        trust: Trust,
+        args: &[Value],
+        context: &CallContext,
+    ) -> Result<GateOutcome, RuntimeError> {
+        self.guard(Operation::Execute)?;
+        let decision = self
+            .executor
+            .execute(gate, Trust::Trusted, gate_args, context)
+            .map_err(RuntimeError::Gate)?;
+        let allowed = match decision {
+            Some(Value::Bool(allowed)) => allowed,
+            other => {
+                return Err(RuntimeError::GateResult {
+                    found: other.map(|value| value.value_type()),
+                });
+            }
+        };
+        if !allowed {
+            return Ok(GateOutcome::Blocked);
+        }
+        let result = self.executor.execute(module, trust, args, context)?;
+        self.lifecycle = Lifecycle::Running;
+        Ok(GateOutcome::Executed(result))
     }
 
     /// **Extend** — adds functionality by binding a Capability.
@@ -349,7 +418,9 @@ mod tests {
         AbiDeclaration, AbiVersion, CallContext, Instruction, Module, Value, ValueType, verify,
     };
 
-    use super::{Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime};
+    use super::{
+        GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
+    };
     use crate::executor::{ExecutionError, InProcessExecutor, Trust};
 
     fn workspace(id: u64) -> Workspace {
@@ -517,5 +588,88 @@ mod tests {
                 phase: Lifecycle::Terminated,
             })
         );
+    }
+
+    fn gate_module() -> Module {
+        Module {
+            abi: AbiDeclaration::new(
+                AbiVersion::new(1, 0),
+                AbiVersion::new(1, 0),
+                AbiVersion::new(1, 0),
+            ),
+            param_count: 1,
+            result: Some(ValueType::Bool),
+            locals: vec![ValueType::Bool],
+            code: vec![Instruction::LoadLocal(0), Instruction::Return],
+        }
+    }
+
+    #[test]
+    fn a_passing_gate_runs_the_capability() {
+        let gate = gate_module();
+        let gate = verify(&gate).expect("gate verifies");
+        let module = add_module();
+        let module = verify(&module).expect("module verifies");
+        let mut runtime = initialized();
+
+        let outcome = runtime
+            .execute_gated(
+                &gate,
+                &[Value::Bool(true)],
+                &module,
+                Trust::Trusted,
+                &[Value::Int(2), Value::Int(3)],
+                &CallContext::default(),
+            )
+            .expect("gated execute succeeds");
+
+        assert_eq!(outcome, GateOutcome::Executed(Some(Value::Int(5))));
+        assert_eq!(runtime.lifecycle(), Lifecycle::Running);
+    }
+
+    #[test]
+    fn a_blocking_gate_does_not_run_the_capability() {
+        let gate = gate_module();
+        let gate = verify(&gate).expect("gate verifies");
+        let module = add_module();
+        let module = verify(&module).expect("module verifies");
+        let mut runtime = initialized();
+
+        let outcome = runtime
+            .execute_gated(
+                &gate,
+                &[Value::Bool(false)],
+                &module,
+                Trust::Trusted,
+                &[Value::Int(2), Value::Int(3)],
+                &CallContext::default(),
+            )
+            .expect("gated execute succeeds");
+
+        assert_eq!(outcome, GateOutcome::Blocked);
+        assert_eq!(runtime.lifecycle(), Lifecycle::Initialized);
+    }
+
+    #[test]
+    fn a_gate_error_is_distinct_and_does_not_run_the_capability() {
+        let gate = gate_module();
+        let gate = verify(&gate).expect("gate verifies");
+        let module = add_module();
+        let module = verify(&module).expect("module verifies");
+        let mut runtime = initialized();
+
+        // The gate expects a Bool, so an Int argument is rejected by the ABI
+        // check before the Capability runs.
+        let result = runtime.execute_gated(
+            &gate,
+            &[Value::Int(1)],
+            &module,
+            Trust::Trusted,
+            &[Value::Int(2), Value::Int(3)],
+            &CallContext::default(),
+        );
+
+        assert!(matches!(result, Err(RuntimeError::Gate(_))));
+        assert_eq!(runtime.lifecycle(), Lifecycle::Initialized);
     }
 }

@@ -31,3 +31,6 @@ and the workspace skeleton.
 - Stage 0 reference data engine: `adaptive-data-engine` with a strict CSV parser
   (quoting, commas, embedded newlines), online statistics (mean, variance,
   correlation) and a resumable plain-data processing state (`docs/13-poc.md`).
+- Stage 0 runtime gate execution: `adaptive-workspace-runtime` evaluates a
+  Capability's compiled gate module before running it and runs the Capability
+  only when the gate returns `true` (fail-closed, `docs/07-execution-model.md`).
