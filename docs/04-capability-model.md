@@ -209,6 +209,29 @@ valid nor reusable, so the plan is re-resolved rather than replayed. The concret
 persistence layout of the Manifests and the Workspace's software-configuration
 schema remain open ([03-workspace.md](03-workspace.md), #91, #93).
 
+**Stage 0 manifest update and re-indexing.** A Manifest is registered for a
+**software ID** (the stable software ID of its software identity,
+[RFC 0004](rfc/0004-manifest-schema-and-compatibility.md) §1). Registering a
+Manifest for a software ID that is already registered is a **Manifest update**: the
+superseding Manifest becomes that software ID's **current** Manifest — the one whose
+provided Capabilities the registry indexes — and the superseded Manifest stays in the
+registration sequence. The registry re-indexes the provided Capability set:
+
+- a Capability ID the current Manifest still provides **keeps its handle**;
+- a Capability ID the update **drops**, so that no current Manifest provides it, is
+  **removed from resolution** — a reference to it fails closed — and its handle is
+  **retired, never reused**;
+- a Capability ID the update **introduces** receives the next handle.
+
+A Capability ID provided by more than one Manifest is indexed **once**, at its first
+appearance. The registry does **not** judge compatibility: a Capability ID whose
+declaration changes across an update keeps its identity and its handle, and whether
+the new declaration connects is the Resolver's judgment at the next resolution
+([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md) §5,
+[RFC 0006](rfc/0006-capability-registry-resolution-surface.md) §5). The reload rule
+above replays the registration sequence, so an update does not break handle
+re-derivation.
+
 An **alias** is not a registry concept. An alias is a workspace-local name declared
 in AIR (`capability csv.reader as reader`), stored with the Workspace's AIR source
 and bound to one Capability ID; it carries no version or compatibility meaning and

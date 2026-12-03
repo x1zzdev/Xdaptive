@@ -75,6 +75,16 @@ handles are assigned sequentially in registration order, the handle map is not
 persisted, and a reload re-derives the handles deterministically from the same
 registration order.
 
+Registering a Manifest for a software ID that is already present is a **Manifest
+update**: the superseding Manifest becomes the software ID's **current** Manifest
+and the registry **re-indexes** its provided Capabilities. A Capability ID the
+update retains keeps its handle; one it drops is **removed from resolution** and its
+handle is **retired, never reused**; one it introduces takes the next handle. The
+registry does **not** judge compatibility (RFC 0004 §5) — a changed declaration
+keeps the Capability ID's identity and handle, and the Resolver judges the new
+declaration at the next resolution. The registration sequence is what a reload
+replays.
+
 The Stage 0 resolution surface is deliberately minimal: **resolve a Capability ID
 to its handle, and index each Manifest's provided Capabilities by Capability ID.**
 The structured discovery surface a model queries (#75, tool calling) is a later
@@ -174,6 +184,10 @@ concrete increment policy remains the apply-stage decision.
   persisted, and a reload re-derives the handles deterministically from the same
   registration order. A plan is valid only against the registry instance that
   produced it.
+- **Resolved (Stage 0, [04-capability-model.md](../04-capability-model.md)).**
+  A Manifest update supersedes the software ID's current Manifest and re-indexes
+  the provided Capability set; a dropped Capability ID is removed from resolution
+  and its handle retired, never reused. The registry does not judge compatibility.
 - The Registry's structured discovery surface (#75, tool calling) and its query
   language.
 - The Registry's persistence and indexing layout — the concrete layout of the

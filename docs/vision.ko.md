@@ -1869,6 +1869,17 @@ Registry의 **해석 표면**과 **별칭(alias) 바인딩 모델**을 RFC 0006�
   인스턴스에만 유효**하고, 재생성된 Registry에서 이전 plan의 핸들은 유효·재사용을
   보장하지 않으므로 plan은 재생이 아니라 재해석된다. Manifest의 영속 레이아웃과
   Workspace software-configuration 스키마는 `docs/03` 후속 설계로 유보한다.
+- **Manifest 갱신·재색인(Stage 0).** Manifest는 **software ID**로 등록된다. 이미
+  등록된 software ID의 Manifest를 다시 등록하면 **갱신**이며, 대체 Manifest가 그
+  software ID의 **현재** Manifest가 되어 해석에 쓰이고 이전 Manifest는 등록
+  시퀀스에 남는다. Registry는 제공 Capability 집합을 재색인한다: 현재 Manifest가
+  여전히 제공하는 Capability ID는 **핸들을 유지**하고, 갱신이 **제거**한 ID(어떤
+  현재 Manifest도 제공하지 않음)는 **해석에서 빠져** 참조 시 fail closed이며 그
+  핸들은 **폐기되어 재사용되지 않는다**. 갱신이 **새로 도입**한 ID는 다음 핸들을
+  받는다. 둘 이상의 Manifest가 같은 Capability ID를 제공하면 첫 등장에서 한 번만
+  색인된다. Registry는 **호환성을 판단하지 않는다**: 갱신으로 선언이 바뀌어도 ID와
+  핸들은 그대로이고 연결 여부는 다음 해석에서 Resolver가 판단한다. 위 로드 규칙이
+  등록 시퀀스를 재등록하므로 갱신은 핸들 재파생을 깨지 않는다.
 - **Registry 변경과 버전.** Registry 변경(Manifest 등록·갱신)은 그 자체로 어떤
   Workspace의 버전·구성을 바꾸지 않는다. Workspace는 해석된 Capability를 고정하며,
   Capability 채택은 트랜잭션을 거치는 명시적 구성 변경으로만
