@@ -325,6 +325,11 @@ plan extend "sales-analysis" {
 }
 ```
 
+A plan is lowered by the compiler into the runtime's composition-change plan
+([06-adaptive-compiler.md](06-adaptive-compiler.md)); resolving the aliases and
+dotted identities it names to registered Capability ids is the Registry's job
+([04-capability-model.md](04-capability-model.md)).
+
 ## Validation before execution
 
 AIR MUST pass, in order:

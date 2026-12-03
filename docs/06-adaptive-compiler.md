@@ -196,6 +196,23 @@ Capability only when the gate returns `true`. A gate error and a Capability erro
 are distinct, and a gate error MUST NOT fall back to running the Capability — the
 decision is **fail-closed** ([07-execution-model.md](07-execution-model.md)).
 
+### Stage 0 lowering: the change plan
+
+AIR also carries a change plan (`plan extend`, [05-adaptive-ir.md](05-adaptive-ir.md)).
+The compiler lowers a plan to the runtime's **resolved composition-change plan**:
+the Capability bindings and replacements to apply, expressed over the Workspace's
+Capability ids. Lowering is a semantic step, so it belongs to the compiler, not
+the runtime ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
+
+A plan names Capabilities by their dotted identity and by alias. Resolving those
+names to the registered Capability ids is the Registry's job
+([04-capability-model.md](04-capability-model.md), #75). The compiler depends only
+on a **resolver seam** — it MUST NOT depend on a Registry implementation — and
+reports an unresolved identity as a compile error rather than guessing it. The
+lowered plan carries the composition changes only; the Workspace version increment
+is applied by the runtime at commit
+([10-adaptation-transactions.md](10-adaptation-transactions.md)).
+
 ## Implementation languages
 
 The compiler does not privilege one implementation language

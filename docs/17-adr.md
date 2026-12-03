@@ -122,6 +122,11 @@ type system and the async policy complete the execution semantics.
   a gate lowers to a verified bytecode module returning `Bool`, using the existing
   instruction set (a `String` or `Bool`-ordering comparison is rejected). The
   runtime evaluates a gate before running a gated Capability, **fail-closed**.
+- **AIR `plan` lowering lives in the compiler**, not the runtime: a `plan extend`
+  is lowered to the runtime's resolved composition-change plan, with Capability
+  identities and aliases resolved through a **resolver seam** the Registry fills
+  (#75). The compiler never depends on a Registry implementation, and an
+  unresolved identity is a compile error, not a runtime guess.
 
 ### Runtime, state and swap
 
@@ -129,6 +134,9 @@ type system and the async policy complete the execution semantics.
   (#66); old state is preserved until the new state is verified.
 - **Change is an atomic transition** (#67); state integrity and numerical
   equivalence are two independent layers (RFC 0002).
+- **The adaptation plan carries composition changes only**; the Workspace version
+  increment is applied at **commit**, so a previewed or rolled-back plan does not
+  advance the version.
 - **Runtime owns the state lifecycle** (#74).
 - **A swap drains gracefully first and cancels only when safe** (#81): a hard
   drain bound is a Workspace policy, the swap is **rejected** on exceed (force-stop

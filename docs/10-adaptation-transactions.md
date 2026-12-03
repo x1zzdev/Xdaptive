@@ -71,7 +71,7 @@ parts it touches); the concrete storage and transaction model is still open
 
 Stage 0 realizes steps 1–7 **in memory** in the Workspace runtime
 (`core/workspace-runtime`). A change is a **resolved plan**: the composition
-changes to apply and the version increment they carry. The runtime:
+changes to apply, expressed over the Workspace's Capability ids. The runtime:
 
 1. **snapshots** the current Workspace;
 2. **validates** the plan against the current composition (step 3);
@@ -84,9 +84,17 @@ Because the candidate is a separate copy and the commit is a single swap, the
 Workspace is never observed half-changed, and a failed change leaves it at its
 previous version. The plan is *resolved*: mapping an AIR `plan`'s Capability
 identities and aliases to the Workspace's Capabilities is the Registry's job
-([04-capability-model.md](04-capability-model.md), #75), and is not invented by
-the runtime. The storage-backed snapshot and restore, and the three-step state
-migration, remain open (#67).
+([04-capability-model.md](04-capability-model.md), #75), and the compiler performs
+that lowering before the plan reaches the runtime
+([06-adaptive-compiler.md](06-adaptive-compiler.md)); the runtime does not invent
+the mapping.
+
+The plan carries the composition changes only. The Workspace version increment is
+decided and applied at **commit** (step 6), so a plan that is previewed, or one
+whose test fails and is rolled back, does not advance the version. The concrete
+increment policy — which part advances, and whether a multi-part change advances
+once — is settled at the apply stage. The storage-backed snapshot and restore, and
+the three-step state migration, remain open (#67).
 
 ## Guarantees
 
