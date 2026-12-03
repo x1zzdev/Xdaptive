@@ -155,6 +155,12 @@ Comparison assumes a **determinism level** ([16-open-questions.md](16-open-quest
 tolerance, and GPU or parallel work records its conditions. See
 [14-evaluation.md](14-evaluation.md).
 
+The Stage 0 implementation of both layers lives with the reference engine in
+`execution/adaptive-data-engine`: the numerical layer fixes the PoC tolerances
+and compares two results, and the state-integrity layer validates a migrated
+state against its representation. The minimal experiment that exercises the swap
+scenario and both layers is `execution/adaptive-data-engine/tests/minimal_experiment.rs`.
+
 ## Execution boundaries at Stage 0
 
 The PoC runs **in-process, and only trusted, self-written code**
