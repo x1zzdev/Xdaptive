@@ -1857,6 +1857,13 @@ Registry의 **해석 표면**과 **별칭(alias) 바인딩 모델**을 RFC 0006�
 - **plan 반영.** 하강된 plan은 **핸들만** 담는다(`Bind(handle)`,
   `Replace { from, to }`). 이름·별칭·버전·Manifest는 담지 않는다. 별칭 바인딩은
   Workspace의 AIR 소스에 남는다.
+- **핸들 할당(Stage 0).** Registry는 Manifest 등록 순서대로 Capability ID에 핸들을
+  1부터 순차 부여하고, 이미 있는 Capability ID의 재등록은 새 핸들 대신 기존 매핑을
+  유지한다. 핸들은 Registry 인스턴스 지역 값으로, 하강된 plan이 런타임에서 참조하는
+  키일 뿐 **영속적 Capability 식별자가 아니다**. 정체성은 Capability ID(정규화
+  이름)가 유지하며, 핸들은 저장·직렬화·ABI 전달되어서는 안 되고 다른 Registry
+  인스턴스에서 다른 값이 될 수 있다. 재로드 후 핸들 안정성과 영속화 여부는 후속
+  결정이다.
 - **Registry 변경과 버전.** Registry 변경(Manifest 등록·갱신)은 그 자체로 어떤
   Workspace의 버전·구성을 바꾸지 않는다. Workspace는 해석된 Capability를 고정하며,
   Capability 채택은 트랜잭션을 거치는 명시적 구성 변경으로만

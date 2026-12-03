@@ -187,6 +187,18 @@ it names a Capability ID, and the registry is the lookup behind it. The Stage 0
 resolution surface is exactly that lookup; the structured discovery surface a model
 queries (#75) is a later addition and MUST NOT change the resolution result.
 
+**Stage 0 handle allocation.** The registry assigns a handle to each Capability ID
+**sequentially**, in the order its Manifest is registered, starting at one;
+registering a Capability ID that is already present keeps the existing handle
+rather than allocating a new one. The handle is **local to a registry instance**: it
+is the key a lowered plan uses inside the running registry, **not** a persistent
+Capability identity. The Capability ID — the qualified name — is the identity; a
+handle MUST NOT be persisted, serialized or carried across an ABI as a Capability's
+identity, and the same Capability ID may receive a different handle in another
+registry instance. `Open question:` handle stability across a registry reload, and
+whether handles are persisted at all, are not yet chosen (RFC 0006, *Unresolved
+questions*).
+
 An **alias** is not a registry concept. An alias is a workspace-local name declared
 in AIR (`capability csv.reader as reader`), stored with the Workspace's AIR source
 and bound to one Capability ID; it carries no version or compatibility meaning and
