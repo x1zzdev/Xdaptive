@@ -174,7 +174,9 @@ semantically, never bitwise: recomputing a floating-point accumulation state may
 change its exact bits, so the accumulators are compared within tolerance while
 the integer position and count are compared exactly. The minimal experiment that
 exercises the swap scenario and both layers is
-`execution/adaptive-data-engine/tests/minimal_experiment.rs`.
+`execution/adaptive-data-engine/tests/minimal_experiment.rs`; the semantic
+comparison against a different accumulation order and a different implementation
+is fixed by `execution/adaptive-data-engine/tests/state_equivalence.rs`.
 
 ## Execution boundaries at Stage 0
 
