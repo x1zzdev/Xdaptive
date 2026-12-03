@@ -24,3 +24,7 @@ and the workspace skeleton.
 - Stage 0 bytecode VM skeleton: `adaptive-vm` with a typed stack instruction
   set, a static verifier, a canonical disassembly and a versioned module ABI
   call/return path.
+- Stage 0 Workspace runtime skeleton: `adaptive-workspace-runtime` with the
+  lifecycle phase machine over the nine operations of `docs/03-workspace.md` and
+  the execution interface behind which the in-process executor runs trusted code
+  (RFC 0002).

@@ -18,5 +18,13 @@ name = "adaptive-vm"
 version = "0.1.0"
 
 [[package]]
+name = "adaptive-workspace-runtime"
+version = "0.1.0"
+dependencies = [
+ "adaptive-core",
+ "adaptive-vm",
+]
+
+[[package]]
 name = "aos"
 version = "0.1.0"

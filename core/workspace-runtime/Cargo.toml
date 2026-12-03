@@ -1,0 +1,17 @@
+[package]
+name = "adaptive-workspace-runtime"
+description = "The Stage 0 Workspace lifecycle skeleton and execution interface for Xdaptive."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adaptive-core.workspace = true
+adaptive-vm.workspace = true
