@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "adaptive-compiler"
+version = "0.1.0"
+dependencies = [
+ "adaptive-core",
+ "adaptive-ir",
+ "adaptive-vm",
+ "adaptive-workspace-runtime",
+]
+
+[[package]]
 name = "adaptive-core"
 version = "0.1.0"
 

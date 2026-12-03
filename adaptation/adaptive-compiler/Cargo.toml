@@ -1,0 +1,21 @@
+[package]
+name = "adaptive-compiler"
+description = "The Stage 0 Adaptive Compiler: it lowers an AIR gate to a verified bytecode module for Xdaptive."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+adaptive-ir.workspace = true
+adaptive-vm.workspace = true
+
+[dev-dependencies]
+adaptive-core.workspace = true
+adaptive-workspace-runtime.workspace = true

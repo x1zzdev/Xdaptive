@@ -34,3 +34,6 @@ and the workspace skeleton.
 - Stage 0 runtime gate execution: `adaptive-workspace-runtime` evaluates a
   Capability's compiled gate module before running it and runs the Capability
   only when the gate returns `true` (fail-closed, `docs/07-execution-model.md`).
+- Stage 0 gate lowering: `adaptive-compiler` lowers an AIR gate assertion to a
+  verified bytecode module that returns `Bool`, using the existing instruction
+  set (`docs/06-adaptive-compiler.md`).
