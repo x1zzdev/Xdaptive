@@ -7,6 +7,10 @@ name = "adaptive-core"
 version = "0.1.0"
 
 [[package]]
+name = "adaptive-data-engine"
+version = "0.1.0"
+
+[[package]]
 name = "adaptive-ir"
 version = "0.1.0"
 dependencies = [

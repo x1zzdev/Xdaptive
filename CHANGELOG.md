@@ -28,3 +28,6 @@ and the workspace skeleton.
   lifecycle phase machine over the nine operations of `docs/03-workspace.md` and
   the execution interface behind which the in-process executor runs trusted code
   (RFC 0002).
+- Stage 0 reference data engine: `adaptive-data-engine` with a strict CSV parser
+  (quoting, commas, embedded newlines), online statistics (mean, variance,
+  correlation) and a resumable plain-data processing state (`docs/13-poc.md`).

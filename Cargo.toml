@@ -4,6 +4,7 @@ members = [
     "adaptation/adaptive-ir",
     "core/adaptive-core",
     "core/workspace-runtime",
+    "execution/adaptive-data-engine",
     "execution/adaptive-vm",
     "tools/aos-cli",
 ]
