@@ -9,67 +9,18 @@
 //! Workspace in one step, so the Workspace is never observed half-changed
 //! ([`WorkspaceRuntime::adapt`](crate::WorkspaceRuntime::adapt)).
 //!
-//! The plan here is the **resolved** change plan: composition changes over
-//! [`CapabilityId`]s plus the version increment the change carries. An AIR `plan`
-//! ([05-adaptive-ir.md](../../docs/05-adaptive-ir.md)) names Capabilities by their
-//! dotted identity and alias; resolving that to a [`CapabilityId`] is the
-//! Registry's job ([04-capability-model.md](../../docs/04-capability-model.md),
-//! #75) and is not invented here. The transaction shape is settled by
+//! The plan is the **resolved** change plan: composition changes over
+//! [`CapabilityId`]s ([`AdaptationPlan`](adaptive_core::AdaptationPlan)). Mapping
+//! an AIR `plan`'s Capability identities and aliases to them is the Registry's
+//! job ([04-capability-model.md](../../docs/04-capability-model.md), #75) and the
+//! compiler performs the lowering ([06-adaptive-compiler.md](../../docs/06-adaptive-compiler.md));
+//! it is not invented here. The transaction shape is settled by
 //! [10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md); the
 //! on-disk storage and transaction model remain open (#67).
 
 use core::fmt;
 
-use adaptive_core::{CapabilityId, Workspace, WorkspaceVersion};
-
-/// One composition change in an [`AdaptationPlan`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PlanOp {
-    /// Add a Capability to the composition.
-    Bind(CapabilityId),
-    /// Remove a Capability from the composition.
-    Unbind(CapabilityId),
-    /// Swap the Capability bound as `from` for `to`.
-    Replace {
-        /// The Capability currently bound.
-        from: CapabilityId,
-        /// The Capability that takes its place.
-        to: CapabilityId,
-    },
-}
-
-/// A resolved change plan: the composition changes to apply and the version
-/// increment they carry ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md),
-/// step 2).
-///
-/// The [`bump`](Self::bump) is applied component-wise to the Workspace's
-/// independent version tuple, so a plan that touches one part of the Workspace
-/// does not force a new version of the others (`docs/03-workspace.md`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdaptationPlan {
-    ops: Vec<PlanOp>,
-    bump: WorkspaceVersion,
-}
-
-impl AdaptationPlan {
-    /// Creates a plan from its operations and its version increment.
-    #[must_use]
-    pub fn new(ops: Vec<PlanOp>, bump: WorkspaceVersion) -> Self {
-        Self { ops, bump }
-    }
-
-    /// The composition changes, in order.
-    #[must_use]
-    pub fn ops(&self) -> &[PlanOp] {
-        &self.ops
-    }
-
-    /// The per-part version increment the commit applies.
-    #[must_use]
-    pub fn bump(&self) -> WorkspaceVersion {
-        self.bump
-    }
-}
+use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp, Workspace, WorkspaceVersion};
 
 /// A reason a plan is not valid against the current composition
 /// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md),
@@ -115,9 +66,9 @@ impl std::error::Error for PlanError {}
 /// [10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
 ///
 /// It validates each operation against the composition as it evolves and applies
-/// it to a copy, then records the version increment. The input `workspace` is not
-/// touched; the returned candidate is committed by the caller only after it
-/// passes its test.
+/// it to a copy. The input `workspace` is not touched, and the version is left
+/// unchanged: the increment is applied by the commit, not by staging. The
+/// returned candidate is committed by the caller only after it passes its test.
 ///
 /// # Errors
 ///
@@ -148,7 +99,6 @@ pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Work
             }
         }
     }
-    candidate.version = bumped(workspace.version, plan.bump());
     Ok(candidate)
 }
 
@@ -185,7 +135,7 @@ fn replace(workspace: &mut Workspace, from: CapabilityId, to: CapabilityId) -> b
 }
 
 /// Adds `delta` to `version` component-wise, saturating at the maximum.
-fn bumped(version: WorkspaceVersion, delta: WorkspaceVersion) -> WorkspaceVersion {
+pub(crate) fn bumped(version: WorkspaceVersion, delta: WorkspaceVersion) -> WorkspaceVersion {
     WorkspaceVersion {
         software: version.software.saturating_add(delta.software),
         workflow: version.workflow.saturating_add(delta.workflow),
@@ -196,9 +146,11 @@ fn bumped(version: WorkspaceVersion, delta: WorkspaceVersion) -> WorkspaceVersio
 
 #[cfg(test)]
 mod tests {
-    use adaptive_core::{CapabilityId, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion};
+    use adaptive_core::{
+        AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
+    };
 
-    use super::{AdaptationPlan, PlanError, PlanOp, stage};
+    use super::{PlanError, stage};
 
     fn workspace() -> Workspace {
         let mut workspace = Workspace::new(WorkspaceId::new(1), TaskGoal::new("analyse sales"));
@@ -207,7 +159,7 @@ mod tests {
     }
 
     fn plan(ops: Vec<PlanOp>) -> AdaptationPlan {
-        AdaptationPlan::new(ops, WorkspaceVersion::default())
+        AdaptationPlan::new(ops)
     }
 
     #[test]
@@ -248,16 +200,15 @@ mod tests {
     }
 
     #[test]
-    fn the_version_increment_is_recorded() {
-        let bump = WorkspaceVersion {
-            software: 1,
-            ..WorkspaceVersion::default()
-        };
-        let staged =
-            stage(&workspace(), &AdaptationPlan::new(Vec::new(), bump)).expect("the plan stages");
+    fn staging_leaves_the_version_unchanged() {
+        // The version increment is applied by the commit, not by staging.
+        let staged = stage(
+            &workspace(),
+            &plan(vec![PlanOp::Bind(CapabilityId::new(20))]),
+        )
+        .expect("the plan stages");
 
-        assert_eq!(staged.version.software, 1);
-        assert_eq!(staged.version.workflow, 0);
+        assert_eq!(staged.version, WorkspaceVersion::default());
     }
 
     #[test]

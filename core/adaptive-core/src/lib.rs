@@ -137,9 +137,57 @@ impl Workspace {
     }
 }
 
+/// One composition change in an [`AdaptationPlan`].
+///
+/// A plan is expressed over [`CapabilityId`]s. Mapping an AIR `plan`'s aliases
+/// and dotted identities to them is the Registry's job
+/// (`docs/04-capability-model.md`, #75); the compiler performs that lowering
+/// before the plan reaches the runtime (`docs/06-adaptive-compiler.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlanOp {
+    /// Add a Capability to the composition.
+    Bind(CapabilityId),
+    /// Remove a Capability from the composition.
+    Unbind(CapabilityId),
+    /// Swap the Capability bound as `from` for `to`.
+    Replace {
+        /// The Capability currently bound.
+        from: CapabilityId,
+        /// The Capability that takes its place.
+        to: CapabilityId,
+    },
+}
+
+/// The composition changes a change applies
+/// (`docs/10-adaptation-transactions.md`).
+///
+/// It carries the operations only. The Workspace version increment is **not**
+/// part of the plan, because a plan may be previewed or rolled back before it
+/// commits; the runtime applies the increment at commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdaptationPlan {
+    ops: Vec<PlanOp>,
+}
+
+impl AdaptationPlan {
+    /// Creates a plan from its composition changes.
+    #[must_use]
+    pub fn new(ops: Vec<PlanOp>) -> Self {
+        Self { ops }
+    }
+
+    /// The composition changes, in order.
+    #[must_use]
+    pub fn ops(&self) -> &[PlanOp] {
+        &self.ops
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CapabilityBinding, CapabilityId, TaskGoal, Workspace, WorkspaceId};
+    use super::{
+        AdaptationPlan, CapabilityBinding, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId,
+    };
 
     #[test]
     fn new_workspace_starts_empty_at_version_zero() {
@@ -176,5 +224,19 @@ mod tests {
         assert_eq!(WorkspaceId::new(7).get(), 7);
         assert!(WorkspaceId::new(7) < WorkspaceId::new(8));
         assert_eq!(format!("{:?}", WorkspaceId::new(7)), "WorkspaceId(7)");
+    }
+
+    #[test]
+    fn a_plan_keeps_its_operations_in_order() {
+        let ops = vec![
+            PlanOp::Bind(CapabilityId::new(1)),
+            PlanOp::Replace {
+                from: CapabilityId::new(1),
+                to: CapabilityId::new(2),
+            },
+        ];
+        let plan = AdaptationPlan::new(ops.clone());
+
+        assert_eq!(plan.ops(), ops.as_slice());
     }
 }

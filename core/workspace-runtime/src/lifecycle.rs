@@ -16,11 +16,11 @@
 
 use core::fmt;
 
-use adaptive_core::{CapabilityId, Workspace, WorkspaceId, WorkspaceVersion};
+use adaptive_core::{AdaptationPlan, CapabilityId, Workspace, WorkspaceId, WorkspaceVersion};
 use adaptive_vm::{CallContext, Value, ValueType, VerifiedModule};
 
 use crate::executor::{ExecutionError, Executor, Trust};
-use crate::transaction::{AdaptationPlan, PlanError, stage};
+use crate::transaction::{PlanError, bumped, stage};
 
 /// A Workspace lifecycle operation (`docs/03-workspace.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,8 +367,9 @@ impl<E: Executor> WorkspaceRuntime<E> {
     /// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
     /// If the plan is invalid against the current composition, or `test` returns
     /// `false`, the change is rolled back and the Workspace is left at its
-    /// previous consistent version. The committed version tuple is returned on
-    /// success.
+    /// previous consistent version. The version increment `bump` is applied at
+    /// **commit**, so a previewed or rolled-back change does not advance the
+    /// version. The committed version tuple is returned on success.
     ///
     /// `test` is step 5 of the procedure: the check that the changed environment
     /// is correct. The PoC plugs its two-layer verification in here
@@ -381,15 +382,17 @@ impl<E: Executor> WorkspaceRuntime<E> {
     pub fn adapt(
         &mut self,
         plan: &AdaptationPlan,
+        bump: WorkspaceVersion,
         test: impl FnOnce(&Workspace) -> bool,
     ) -> Result<WorkspaceVersion, AdaptError> {
         self.guard(Operation::Adapt)?; // phase
         let snapshot = self.workspace.clone(); // 1. Snapshot
-        let candidate = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
+        let mut candidate = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
         if !test(&candidate) {
             // 5. Test failed
             return Err(AdaptError::TestFailed); // 7. Rollback (discard the candidate)
         }
+        candidate.version = bumped(snapshot.version, bump); // 6. Commit: increment at commit
         self.workspace = candidate; // 6. Commit (atomic swap)
         Ok(self.workspace.version)
     }
@@ -473,7 +476,9 @@ impl<E: Executor + Clone> WorkspaceRuntime<E> {
 
 #[cfg(test)]
 mod tests {
-    use adaptive_core::{CapabilityId, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion};
+    use adaptive_core::{
+        AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
+    };
     use adaptive_vm::{
         AbiDeclaration, AbiVersion, CallContext, Instruction, Module, Value, ValueType, verify,
     };
@@ -483,7 +488,7 @@ mod tests {
         WorkspaceRuntime,
     };
     use crate::executor::{ExecutionError, InProcessExecutor, Trust};
-    use crate::transaction::{AdaptationPlan, PlanError, PlanOp};
+    use crate::transaction::PlanError;
 
     fn workspace(id: u64) -> Workspace {
         Workspace::new(WorkspaceId::new(id), TaskGoal::new("analyse sales"))
@@ -748,9 +753,11 @@ mod tests {
         runtime
             .extend(CapabilityId::new(10))
             .expect("extend succeeds");
-        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
-        let version = runtime.adapt(&plan, |_| true).expect("adapt commits");
+        let version = runtime
+            .adapt(&plan, bump_software(), |_| true)
+            .expect("adapt commits");
 
         assert_eq!(version.software, 1);
         assert_eq!(runtime.workspace().capabilities.len(), 2);
@@ -764,9 +771,9 @@ mod tests {
             .extend(CapabilityId::new(10))
             .expect("extend succeeds");
         let before = runtime.workspace().clone();
-        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
-        let result = runtime.adapt(&plan, |_| false);
+        let result = runtime.adapt(&plan, bump_software(), |_| false);
 
         assert_eq!(result, Err(AdaptError::TestFailed));
         assert_eq!(runtime.workspace(), &before);
@@ -780,9 +787,9 @@ mod tests {
             .expect("extend succeeds");
         let before = runtime.workspace().clone();
         // Capability 10 is already bound.
-        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(10))], bump_software());
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(10))]);
 
-        let result = runtime.adapt(&plan, |_| true);
+        let result = runtime.adapt(&plan, bump_software(), |_| true);
 
         assert_eq!(
             result,
@@ -795,10 +802,10 @@ mod tests {
 
     #[test]
     fn adapt_before_initialize_is_rejected() {
-        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
         let mut runtime = WorkspaceRuntime::create(workspace(1), InProcessExecutor::new());
 
-        let result = runtime.adapt(&plan, |_| true);
+        let result = runtime.adapt(&plan, bump_software(), |_| true);
 
         assert_eq!(
             result,
