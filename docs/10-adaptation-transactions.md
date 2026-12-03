@@ -67,6 +67,27 @@ The transaction's shape is settled (snapshot through rollback, atomic across the
 parts it touches); the concrete storage and transaction model is still open
 ([16-open-questions.md](16-open-questions.md), #67).
 
+## The Stage 0 transaction skeleton
+
+Stage 0 realizes steps 1–7 **in memory** in the Workspace runtime
+(`core/workspace-runtime`). A change is a **resolved plan**: the composition
+changes to apply and the version increment they carry. The runtime:
+
+1. **snapshots** the current Workspace;
+2. **validates** the plan against the current composition (step 3);
+3. **stages** it against a candidate copy (step 4);
+4. **tests** the candidate (step 5);
+5. **commits** by swapping the whole Workspace in one step, or **rolls back** by
+   discarding the candidate.
+
+Because the candidate is a separate copy and the commit is a single swap, the
+Workspace is never observed half-changed, and a failed change leaves it at its
+previous version. The plan is *resolved*: mapping an AIR `plan`'s Capability
+identities and aliases to the Workspace's Capabilities is the Registry's job
+([04-capability-model.md](04-capability-model.md), #75), and is not invented by
+the runtime. The storage-backed snapshot and restore, and the three-step state
+migration, remain open (#67).
+
 ## Guarantees
 
 - A committed change is atomic across the parts it touches.
