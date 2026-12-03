@@ -37,3 +37,7 @@ and the workspace skeleton.
 - Stage 0 gate lowering: `adaptive-compiler` lowers an AIR gate assertion to a
   verified bytecode module that returns `Bool`, using the existing instruction
   set (`docs/06-adaptive-compiler.md`).
+- Stage 0 adaptation transaction: `adaptive-workspace-runtime` applies a change
+  plan as a snapshot-stage-test-commit sequence against a candidate copy and
+  rolls back on failure, so a failed change leaves the Workspace at its previous
+  version (`docs/10-adaptation-transactions.md`).

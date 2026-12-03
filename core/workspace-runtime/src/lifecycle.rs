@@ -7,11 +7,12 @@
 //!
 //! Stage 0 keeps the effects minimal on purpose. Create, Initialize, Execute and
 //! Terminate move the phase; Extend binds a Capability; Persist and Restore
-//! round-trip the Workspace version; Clone duplicates the environment. Adapt is
-//! a validated seam — it needs an adaptation plan
-//! ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md))
-//! that does not exist yet — and is recorded as a follow-up rather than
-//! invented here.
+//! round-trip the Workspace version; Clone duplicates the environment. Adapt
+//! applies a change plan as a transaction
+//! ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)):
+//! the change is staged against a candidate copy and committed only after it
+//! passes its test, so a failed change rolls back to the previous version
+//! ([`crate::transaction`]).
 
 use core::fmt;
 
@@ -19,6 +20,7 @@ use adaptive_core::{CapabilityId, Workspace, WorkspaceId, WorkspaceVersion};
 use adaptive_vm::{CallContext, Value, ValueType, VerifiedModule};
 
 use crate::executor::{ExecutionError, Executor, Trust};
+use crate::transaction::{AdaptationPlan, PlanError, stage};
 
 /// A Workspace lifecycle operation (`docs/03-workspace.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,6 +199,45 @@ impl From<ExecutionError> for RuntimeError {
     }
 }
 
+/// A reason an adaptation transaction failed
+/// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
+///
+/// A failure means the change was **rolled back**: the Workspace is left at its
+/// previous consistent version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AdaptError {
+    /// The operation is not valid in the current lifecycle phase.
+    Lifecycle(LifecycleError),
+    /// The plan is not valid against the current composition (step 3).
+    Plan(PlanError),
+    /// The staged change failed its test (step 5); the Workspace was rolled back.
+    TestFailed,
+}
+
+impl fmt::Display for AdaptError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Lifecycle(error) => write!(f, "{error}"),
+            Self::Plan(error) => write!(f, "{error}"),
+            Self::TestFailed => f.write_str("the staged change failed its test"),
+        }
+    }
+}
+
+impl std::error::Error for AdaptError {}
+
+impl From<LifecycleError> for AdaptError {
+    fn from(error: LifecycleError) -> Self {
+        Self::Lifecycle(error)
+    }
+}
+
+impl From<PlanError> for AdaptError {
+    fn from(error: PlanError) -> Self {
+        Self::Plan(error)
+    }
+}
+
 /// The outcome of a gated Capability execution.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GateOutcome {
@@ -319,19 +360,38 @@ impl<E: Executor> WorkspaceRuntime<E> {
         Ok(())
     }
 
-    /// **Adapt** — changes structure and interface.
+    /// **Adapt** — applies a change plan as a transaction.
     ///
-    /// Stage 0 validates the phase only. Applying a change needs an adaptation
-    /// plan and a transaction ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md));
-    /// that machinery is a later unit, so this is a seam, not an invented
-    /// behaviour.
+    /// The change is prepared against a candidate copy of the Workspace and the
+    /// running Workspace is replaced only when the candidate passes `test`
+    /// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
+    /// If the plan is invalid against the current composition, or `test` returns
+    /// `false`, the change is rolled back and the Workspace is left at its
+    /// previous consistent version. The committed version tuple is returned on
+    /// success.
+    ///
+    /// `test` is step 5 of the procedure: the check that the changed environment
+    /// is correct. The PoC plugs its two-layer verification in here
+    /// ([13-poc.md](../../docs/13-poc.md)).
     ///
     /// # Errors
     ///
-    /// Fails unless the Workspace is configured.
-    pub fn adapt(&mut self) -> Result<(), LifecycleError> {
-        self.guard(Operation::Adapt)?;
-        Ok(())
+    /// Fails when the Workspace is not configured, when the plan is invalid, or
+    /// when `test` rejects the staged change.
+    pub fn adapt(
+        &mut self,
+        plan: &AdaptationPlan,
+        test: impl FnOnce(&Workspace) -> bool,
+    ) -> Result<WorkspaceVersion, AdaptError> {
+        self.guard(Operation::Adapt)?; // phase
+        let snapshot = self.workspace.clone(); // 1. Snapshot
+        let candidate = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
+        if !test(&candidate) {
+            // 5. Test failed
+            return Err(AdaptError::TestFailed); // 7. Rollback (discard the candidate)
+        }
+        self.workspace = candidate; // 6. Commit (atomic swap)
+        Ok(self.workspace.version)
     }
 
     /// **Persist** — returns the Workspace version to save.
@@ -419,9 +479,11 @@ mod tests {
     };
 
     use super::{
-        GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
+        AdaptError, GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError,
+        WorkspaceRuntime,
     };
     use crate::executor::{ExecutionError, InProcessExecutor, Trust};
+    use crate::transaction::{AdaptationPlan, PlanError, PlanOp};
 
     fn workspace(id: u64) -> Workspace {
         Workspace::new(WorkspaceId::new(id), TaskGoal::new("analyse sales"))
@@ -671,5 +733,79 @@ mod tests {
 
         assert!(matches!(result, Err(RuntimeError::Gate(_))));
         assert_eq!(runtime.lifecycle(), Lifecycle::Initialized);
+    }
+
+    fn bump_software() -> WorkspaceVersion {
+        WorkspaceVersion {
+            software: 1,
+            ..WorkspaceVersion::default()
+        }
+    }
+
+    #[test]
+    fn adapt_commits_a_change_and_bumps_the_version() {
+        let mut runtime = initialized();
+        runtime
+            .extend(CapabilityId::new(10))
+            .expect("extend succeeds");
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+
+        let version = runtime.adapt(&plan, |_| true).expect("adapt commits");
+
+        assert_eq!(version.software, 1);
+        assert_eq!(runtime.workspace().capabilities.len(), 2);
+        assert_eq!(runtime.workspace().version.software, 1);
+    }
+
+    #[test]
+    fn a_failed_test_rolls_back_and_leaves_the_workspace_unchanged() {
+        let mut runtime = initialized();
+        runtime
+            .extend(CapabilityId::new(10))
+            .expect("extend succeeds");
+        let before = runtime.workspace().clone();
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+
+        let result = runtime.adapt(&plan, |_| false);
+
+        assert_eq!(result, Err(AdaptError::TestFailed));
+        assert_eq!(runtime.workspace(), &before);
+    }
+
+    #[test]
+    fn an_invalid_plan_is_rejected_and_leaves_the_workspace_unchanged() {
+        let mut runtime = initialized();
+        runtime
+            .extend(CapabilityId::new(10))
+            .expect("extend succeeds");
+        let before = runtime.workspace().clone();
+        // Capability 10 is already bound.
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(10))], bump_software());
+
+        let result = runtime.adapt(&plan, |_| true);
+
+        assert_eq!(
+            result,
+            Err(AdaptError::Plan(PlanError::AlreadyBound {
+                capability: CapabilityId::new(10),
+            }))
+        );
+        assert_eq!(runtime.workspace(), &before);
+    }
+
+    #[test]
+    fn adapt_before_initialize_is_rejected() {
+        let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))], bump_software());
+        let mut runtime = WorkspaceRuntime::create(workspace(1), InProcessExecutor::new());
+
+        let result = runtime.adapt(&plan, |_| true);
+
+        assert_eq!(
+            result,
+            Err(AdaptError::Lifecycle(LifecycleError {
+                operation: Operation::Adapt,
+                phase: Lifecycle::Created,
+            }))
+        );
     }
 }

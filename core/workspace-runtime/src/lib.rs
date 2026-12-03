@@ -10,7 +10,10 @@
 //! - the **execution interface** ([`Executor`]) the runtime calls a module
 //!   through, with the Stage 0 in-process [`InProcessExecutor`] for trusted code
 //!   ([RFC 0002](../../docs/rfc/0002-stage0-execution-contract.md),
-//!   `docs/07-execution-model.md`).
+//!   `docs/07-execution-model.md`);
+//! - the **adaptation transaction** ([`AdaptationPlan`]) that applies a change
+//!   as a snapshot-stage-test-commit sequence, rolling back on failure
+//!   (`docs/10-adaptation-transactions.md`).
 //!
 //! Stage 0 runs only trusted, self-written code, in-process; this crate does not
 //! claim process isolation or a VM sandbox. The execution interface exists so a
@@ -18,8 +21,10 @@
 
 mod executor;
 mod lifecycle;
+mod transaction;
 
 pub use executor::{ExecutionError, Executor, InProcessExecutor, Trust};
 pub use lifecycle::{
-    GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
+    AdaptError, GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
 };
+pub use transaction::{AdaptationPlan, PlanError, PlanOp};
