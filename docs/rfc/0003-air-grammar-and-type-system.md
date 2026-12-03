@@ -48,7 +48,7 @@ air 0.1;
 workspace "sales-analysis" {
     goal "Analyse sales.csv and show the data"
 
-    capability csv.reader as reader { source = "sales.csv" }
+    capability csv.reader as reader { source = "sales.csv"; }
     capability data.viewer as viewer
 
     connect reader.rows -> viewer.input
@@ -124,6 +124,7 @@ compiler's accepted range is a compatibility-matrix entry.
 
 ```ebnf
 identifier      = letter, { letter | digit | "_" } ;
+capability-id   = identifier, { ".", identifier } ;
 qualified-name  = identifier, { "::", identifier } ;
 comment         = "//", { character - newline } ;
 string          = '"', { escaped | character - '"' }, '"' ;
@@ -134,7 +135,12 @@ literal         = string | float | integer | boolean ;
 ```
 
 - A **qualified name** uses `::` for namespaces: `csv::Row`, `statistics::Result`.
+- A **Capability ID** is **dotted**, `csv.reader`, and is the identity AIR binds
+  to ([04-capability-model.md](../04-capability-model.md), RFC 0004). It is not a
+  qualified name: the dot names one Capability, the `::` namespaces a type.
 - A **port reference** is `alias.port` — one dot, no namespace: `reader.rows`.
+- The keyword `re-derive` is the only token that contains a hyphen; the lexer
+  reads it as one word.
 - Comments are `//` to end of line.
 - Whitespace and comments are not significant except as token separators.
 - A literal is a string, a float, an integer or a boolean. Stage 0 has no list or
@@ -151,7 +157,7 @@ workspace-item  = goal | type-decl | capability | connect
 
 goal            = "goal", string ;
 
-capability      = "capability", qualified-name, "as", identifier,
+capability      = "capability", capability-id, "as", identifier,
                   [ body ], [ gate ] ;
 body            = "{", { body-item, ";" }, "}" ;
 body-item       = setting | precondition | postcondition ;
@@ -169,13 +175,13 @@ passing         = "by", ( "value" | "reference" | "streaming" ) ;
 interface       = "interface", "{", { panel }, "}" ;
 panel           = "panel", string, "{", { identifier }, "}" ;
 
-permission      = "permission", ( file-permission | net-permission ) ;
+permission      = "permission", ( file-permission | net-permission ), ";" ;
 file-permission = "file", file-access, [ string ] ;
 file-access     = "read" | "write" | "create" | "delete" ;
 net-permission  = "network", net-direction, [ string ] ;
 net-direction   = "in" | "out" | "inout" ;
 
-resource        = "resource", resource-name, "=", number, [ unit ] ;
+resource        = "resource", resource-name, "=", number, [ unit ], ";" ;
 resource-name   = "cpu" | "memory" | "gpu" | "power" ;
 number          = integer | float ;
 unit            = "ms" | "s" | "MB" | "GB" | "%" | "W" ;
@@ -189,7 +195,7 @@ plan            = "plan", "extend", string, "{", { plan-item }, "}" ;
 plan-item       = goal | type-decl | add | replace | connect
                 | interface | permission | resource | migration ;
 add             = "add", capability ;
-replace         = "replace", identifier, "with", qualified-name,
+replace         = "replace", identifier, "with", capability-id,
                   [ body ], [ gate ] ;
 migration       = "migrate", identifier, "->", identifier, [ "by", "re-derive" ] ;
 ```
@@ -378,8 +384,8 @@ Every construct maps onto the five validation steps in
 - The `body` block mixes settings and contracts. It is deliberate — both are
   per-Capability clauses — but a reader may not expect contracts next to
   configuration. The `requires`/`ensures` keywords keep them distinguishable.
-- Requiring `;` inside bodies is slightly more verbose than the illustrative
-  sketch. It makes the grammar unambiguous without newline sensitivity.
+- Requiring `;` inside bodies is slightly more verbose, but it makes the
+  grammar unambiguous without newline sensitivity.
 
 ## Rationale and alternatives
 

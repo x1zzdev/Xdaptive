@@ -233,7 +233,9 @@ workspace-item  = goal | type-decl | capability | connect
 
 goal            = "goal", string ;
 
-capability      = "capability", qualified-name, "as", identifier,
+capability-id   = identifier, { ".", identifier } ;
+
+capability      = "capability", capability-id, "as", identifier,
                   [ body ], [ gate ] ;
 body            = "{", { body-item, ";" }, "}" ;
 body-item       = setting | precondition | postcondition ;
@@ -251,13 +253,13 @@ passing         = "by", ( "value" | "reference" | "streaming" ) ;
 interface       = "interface", "{", { panel }, "}" ;
 panel           = "panel", string, "{", { identifier }, "}" ;
 
-permission      = "permission", ( file-permission | net-permission ) ;
+permission      = "permission", ( file-permission | net-permission ), ";" ;
 file-permission = "file", file-access, [ string ] ;
 file-access     = "read" | "write" | "create" | "delete" ;
 net-permission  = "network", net-direction, [ string ] ;
 net-direction   = "in" | "out" | "inout" ;
 
-resource        = "resource", resource-name, "=", number, [ unit ] ;
+resource        = "resource", resource-name, "=", number, [ unit ], ";" ;
 resource-name   = "cpu" | "memory" | "gpu" | "power" ;
 number          = integer | float ;
 unit            = "ms" | "s" | "MB" | "GB" | "%" | "W" ;
@@ -271,7 +273,7 @@ plan            = "plan", "extend", string, "{", { plan-item }, "}" ;
 plan-item       = goal | type-decl | add | replace | connect
                 | interface | permission | resource | migration ;
 add             = "add", capability ;
-replace         = "replace", identifier, "with", qualified-name,
+replace         = "replace", identifier, "with", capability-id,
                   [ body ], [ gate ] ;
 migration       = "migrate", identifier, "->", identifier, [ "by", "re-derive" ] ;
 ```
@@ -291,7 +293,7 @@ air 0.1;
 workspace "sales-analysis" {
     goal "Analyse sales.csv and show the data"
 
-    capability csv.reader as reader { source = "sales.csv" }
+    capability csv.reader as reader { source = "sales.csv"; }
     capability data.viewer as viewer
 
     connect reader.rows -> viewer.input
