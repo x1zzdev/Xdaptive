@@ -76,3 +76,8 @@ and the workspace skeleton.
   plan panel's base-workspace alias against the base's Capability declarations in
   `validate_plan_against_base` through the `CapabilityFacts` seam, so the same
   panel-to-UI-extension-point match applies to it (`docs/05-adaptive-ir.md`, #99).
+- Stage 0 combined plan validation: `adaptive-ir` adds `validate_plan_with_base`,
+  which runs the plan document's own checks (`validate_with`) together with the
+  base-workspace alias resolution (`validate_plan_against_base`) in one call, so a
+  caller holding a plan and its base does not combine the two results by hand
+  (`docs/05-adaptive-ir.md`, #99).
