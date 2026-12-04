@@ -51,6 +51,16 @@ pub enum PlanLowerError {
         /// The alias that did not resolve.
         alias: String,
     },
+    /// A `migrate` declaration is not lowered at Stage 0.
+    ///
+    /// The state-migration protocol is not implemented yet, so a plan that
+    /// declares a migration is rejected rather than lowered without it.
+    UnsupportedMigration {
+        /// The alias the migration moves state from.
+        from: String,
+        /// The alias the migration moves state to.
+        to: String,
+    },
 }
 
 impl fmt::Display for PlanLowerError {
@@ -62,6 +72,12 @@ impl fmt::Display for PlanLowerError {
             Self::UnknownAlias { alias } => {
                 write!(f, "alias `{alias}` is not bound in the base workspace")
             }
+            Self::UnsupportedMigration { from, to } => {
+                write!(
+                    f,
+                    "a `migrate {from} -> {to}` declaration is not supported at Stage 0"
+                )
+            }
         }
     }
 }
@@ -72,14 +88,17 @@ impl std::error::Error for PlanLowerError {}
 ///
 /// Only the items that change composition are lowered: `add` becomes a
 /// [`PlanOp::Bind`] and `replace` becomes a [`PlanOp::Replace`]. The remaining
-/// items (`goal`, `type`, `connect`, `interface`, `permission`, `resource`,
-/// `migrate`) do not change composition and are not part of the plan. The
-/// version increment is not produced here; the runtime applies it at commit.
+/// items (`goal`, `type`, `connect`, `interface`, `permission`, `resource`) do
+/// not change composition and are not part of the plan. A `migrate` declaration
+/// carries state-migration intent the runtime cannot yet apply, so it is
+/// **rejected** rather than silently dropped. The version increment is not
+/// produced here; the runtime applies it at commit.
 ///
 /// # Errors
 ///
 /// Returns a [`PlanLowerError`] when the resolver cannot resolve a Capability
-/// identity or an alias the plan names.
+/// identity or an alias the plan names, or when the plan declares a `migrate`
+/// the compiler cannot yet lower.
 pub fn lower_plan(
     plan: &PlanDecl,
     resolver: &impl PlanResolver,
@@ -108,13 +127,18 @@ pub fn lower_plan(
                     })?;
                 ops.push(PlanOp::Replace { from, to });
             }
+            PlanItem::Migrate(migration) => {
+                return Err(PlanLowerError::UnsupportedMigration {
+                    from: migration.from.clone(),
+                    to: migration.to.clone(),
+                });
+            }
             PlanItem::Goal(_)
             | PlanItem::Type(_)
             | PlanItem::Connect(_)
             | PlanItem::Interface(_)
             | PlanItem::Permission(_)
-            | PlanItem::Resource(_)
-            | PlanItem::Migrate(_) => {}
+            | PlanItem::Resource(_) => {}
         }
     }
     Ok(AdaptationPlan::new(ops))
@@ -162,8 +186,9 @@ impl std::error::Error for PlanCompileError {}
 /// # Errors
 ///
 /// Returns [`PlanCompileError::NotAPlan`] when `document` is not a plan, when the
-/// plan fails validation, or when the resolver cannot resolve a Capability
-/// identity or an alias the plan names.
+/// plan fails validation, when the resolver cannot resolve a Capability identity
+/// or an alias the plan names, or when the plan declares a `migrate` the compiler
+/// cannot yet lower.
 pub fn compile_plan(
     document: &Document,
     base: &WorkspaceDecl,
@@ -313,7 +338,6 @@ plan extend "w" {
     add capability stats.correlation as corr
     connect reader.rows -> corr.input
     interface { panel "p" { corr } }
-    migrate reader -> reader by re-derive
 }
 "#,
         );
@@ -321,6 +345,29 @@ plan extend "w" {
         let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
 
         assert_eq!(lowered.ops(), &[PlanOp::Bind(CapabilityId::new(2))]);
+    }
+
+    #[test]
+    fn a_migrate_is_rejected_instead_of_silently_dropped() {
+        let registry = Registry::with_capabilities(&[]);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    migrate reader -> reader by re-derive
+}
+"#,
+        );
+
+        let error = lower_plan(&plan, &registry).expect_err("a migrate is not lowered");
+
+        assert_eq!(
+            error,
+            PlanLowerError::UnsupportedMigration {
+                from: "reader".to_string(),
+                to: "reader".to_string(),
+            }
+        );
     }
 
     #[test]
