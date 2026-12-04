@@ -103,6 +103,10 @@ and the workspace skeleton.
 
 ### Changed
 
+- Stage 0 migrate seam: `adaptive-workspace-runtime` hands a plan's validated
+  `migrate` declarations to the transaction's test step, so the state owner reads
+  the state-migration instruction from the runtime instead of the plan itself
+  (`docs/07-execution-model.md`, `docs/10-adaptation-transactions.md`).
 - Stage 0 AIR identifier lexical rule: an identifier starts with a letter and
   continues with letters, digits and underscores, and a hyphen is accepted only in
   the keyword `re-derive`, matching RFC 0003 §2 instead of a relaxed dialect.
