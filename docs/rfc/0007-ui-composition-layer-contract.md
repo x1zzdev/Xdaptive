@@ -1,7 +1,7 @@
 ---
 rfc: 0007
 title: The UI Composition Layer contract and the panel binding model
-status: draft
+status: accepted
 author: x1zz
 created: 2026-12-04
 owning-document: docs/02-architecture.md
@@ -98,12 +98,26 @@ The interface stack has four parts, with one responsibility each:
 |---|---|---|
 | **AIR interface composition** | the panel set and each panel's membership (which alias it places) | layout, ordering, animation, interaction, visibility |
 | **Capability Manifest** | the UI extension points a Capability declares (named surfaces, each with a kind) | panel membership, which panel is shown |
-| **UI Composition Layer** | the panel composition: presence, membership resolution, visibility, renderer-independent arrangement | invent a panel or a binding AIR did not declare; draw |
+| **UI Composition Layer** | the panel composition: presence, membership, placement identity, visibility | compute layout/geometry; invent a panel or a binding AIR did not declare; draw |
 | **Renderer** | drawing a panel composition, input handling, localization | decide composition; control the OS |
 
 AIR declares **existence and membership**; the composition layer declares
 **presentation state**; the renderer **draws**. A layer MUST NOT take another
 layer's responsibility.
+
+Three terms MUST stay distinct, because they are owned by different layers:
+
+- **Composition** — the structural result: which panels are present, each panel's
+  members, each member's **placement identity**, and each panel's visibility. The
+  composition layer owns this.
+- **Arrangement** — the layout computation: a panel's order, position and size.
+  This is **Stage 5** (§8). The composition layer owns the composition, and may
+  expose the structural inputs an arrangement needs, but it does not compute
+  geometry.
+- **Rendering** — producing pixels and widgets. The renderer owns this.
+
+"Renderer-independent arrangement" is therefore a misuse of terms: the composition
+layer produces a **renderer-independent composition**, not an arrangement.
 
 ### 2 · The panel binding model
 
@@ -134,6 +148,16 @@ names. The binding rules are normative:
   above), and the panel composition MUST expose that identity, so a later UI-state
   or interaction feature keys on the placement and MUST NOT assume two placements
   of one Capability share state.
+- Placement identity and **state preservation are separate**. Two placements that
+  share an identity — the same `(panel name, alias)` before and after a change —
+  do **not** by themselves guarantee that prior per-placement runtime state is
+  preserved. A Capability that moves from panel `A` to panel `B`, a placement that
+  is removed and later re-created, and a placement whose identity is unchanged
+  while the Capability's implementation is replaced are all changes whose state
+  fate is decided by the adaptation's state policy, not by identity equality. The
+  lifecycle and migration policy for placement state is **not** fixed here and is
+  deferred to a later design; this RFC fixes only the boundary that identity
+  equality is not a preservation guarantee.
 
 A **`control`** extension point is declared but not placed at Stage 0: AIR's
 Stage 0 grammar has no construct that places a control ([RFC
@@ -241,7 +265,8 @@ other AIR ([09-security-model.md](../09-security-model.md)).
 
 This RFC fixes the **seam**. It does not fix, and Stage 5 owns:
 
-- the arrangement/geometry algorithm (how panels are laid out);
+- the **arrangement** — the layout/geometry algorithm (panel order, position,
+  size), as distinct from the composition (§1);
 - the concrete renderer and its widget set;
 - the interaction model (events, focus routing, gestures);
 - the concrete interface-state schema and the interface-version increment policy.
@@ -290,6 +315,8 @@ split is meant to avoid.
 - The concrete **interface-state schema** (layout, panel ordering, tool placement,
   user preferences) and the interface-version increment policy (apply stage).
 - The **arrangement/geometry algorithm** and the concrete renderer (Stage 5).
+- The **lifecycle and migration policy for per-placement state** (§2) — when a
+  placement moves, is re-created, or survives a Capability implementation swap.
 - The **`control` placement** construct and its AIR grammar (a later RFC).
 - The **interaction model** between the composition layer and the renderer (events,
   focus routing).

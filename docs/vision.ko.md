@@ -1544,9 +1544,9 @@ Xdaptive는 단순히 AI를 활용하는 운영체제가 아니라, 소프트웨
   민감 데이터 외부 전송 금지, 권한·정책에 따른 원격 사용, 원격 불가 시에도
   시스템은 멈추지 않음, AI 출력은 별도 검증 계층 통과, 모델 선택에 메모리·GPU·
   전력 반영.
-- **UI(#50, #52): Slint + 프레임워크 독립 UI Composition Layer.** AIR이 패널과
+- **UI(#50, #100): Slint + 프레임워크 독립 UI Composition Layer.** AIR이 패널과
   Capability 관계를 선언하고, Composition Layer가 표시를 관리하며, Slint가
-  렌더링한다. egui는 개발자용 디버깅 UI로 허용.
+  렌더링한다. egui는 개발자용 디버깅 UI로 허용. 계약은 RFC 0007로 확정한다(부록 P).
 - **리버스 엔지니어링(#46): 별도 연구 저장소로 분리.** 메인 OS는 Stage 0~2의
   핵심 아키텍처 검증에 집중하고, Stage 1~2 이후 통합을 평가한다. 분석 결과를
   신뢰된 선언으로 바로 취급하지 않는다.
@@ -1942,3 +1942,45 @@ alias는 검증기가 base를 아직 보유하지 않으므로 base의 검증에
 권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
 
 상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.
+
+# 부록 P. 2026-12-04 UI Composition Layer 계약과 panel 바인딩 모델 확정 (#100)
+
+AIR과 렌더러 사이의 **UI Composition Layer** 계약을 RFC 0007로 확정했다. 이
+결정은 **신규**이며, 기존 #52의 의미는 보존하고 UI 구성 관련 참조만 #100으로
+재지정했다. 권위 문서는 `docs/02-architecture.md`(owning)·`docs/05-adaptive-ir.md`.
+
+- **세 용어 구분.** **Composition**은 Composition Layer가 소유하는 구조적 결과
+  (존재하는 패널, 각 패널의 멤버, 각 멤버의 배치 식별자, 각 패널의 가시성)다.
+  **Arrangement**는 순서·위치·크기의 레이아웃 계산으로 Stage 5 소관이다.
+  **Rendering**은 픽셀·위젯 출력으로 렌더러 소관이다. "renderer-independent
+  arrangement"라는 표현은 쓰지 않는다.
+- **Panel 바인딩.** 패널 **이름은 key**이며 표시 라벨이 아니다(렌더러가 현지화).
+  한 인터페이스 구성 안에서 이름은 유일하다. 패널은 0개 이상의 Capability를
+  배치하되, 한 alias를 한 패널에 두 번 배치할 수 없다. 배치는 패널 이름과 같은
+  `panel` 종류 확장점을 선언한 Capability와 일치해야 한다(#99). `control` 종류
+  확장점은 Stage 0에 배치 문법이 없어 선언만 된다.
+- **배치 독립성과 생명주기 경계.** 각 배치는 **독립 surface instance**이며
+  `(panel name, alias)`로 식별된다. 배치 식별자가 같다는 사실만으로 이전 런타임
+  상태 보존이 보장되지 않는다(패널 이동·재생성·구현 교체). 배치 상태의 생명주기와
+  이전 정책은 후속 설계로 유보한다.
+- **가시성과 입력.** Composition Layer의 입력은 **AIR 인터페이스 구성과 interface
+  state 둘뿐**이다. task state·데이터·시계·모델 출력·렌더러 상태를 읽지 않는다.
+  interface state는 표시 여부·표현 선호만 가지며 패널 집합·멤버십을 바꾸지 못한다.
+  따라서 동일 입력은 동일 composition을 낳는다(**결정적**).
+- **실패 처리.** 검증은 **fail-closed**(패널 이름 중복, 한 패널 내 alias 중복,
+  미해결 alias, 확장점 불일치는 검증 거부). 구성은 **fail-soft**(stale interface
+  state 항목은 국소적으로 무시하며 유효 패널에 영향을 주지 않는다).
+- **프레임워크 경계.** Composition Layer ↔ 렌더러 계약은 프레임워크 독립 panel
+  composition이다. 렌더러는 구성을 결정하지 못하고 OS를 통제하지 못한다. Slint와
+  egui는 교체 가능하다(#50). 접근성·i18n(#51·#53)은 AIR이 아니라 Composition
+  Layer와 렌더러의 요구사항이며, 표시 텍스트는 AIR에 넣지 않는다.
+- **UI Synthesizer.** AIR 인터페이스 구성을 **생산**하되 동일 검증을 통과해야 하며
+  별도 구성 권위가 아니다.
+- **범위 경계.** 이 결정은 Stage 2·Stage 5를 위한 설계 기반이며 **Stage 0 PoC의
+  범위를 확장하지 않는다.** run-and-swap 검증이 계속 핵심이다.
+
+후속(원장 #101~#105): `control` 배치 문법, interface-state 스키마·interface 버전
+증가 정책, arrangement/geometry와 렌더러, 상호작용 모델, Composition Layer의
+프로세스 경계.
+
+상세 근거: `docs/rfc/0007-ui-composition-layer-contract.md`.

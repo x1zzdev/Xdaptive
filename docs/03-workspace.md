@@ -47,8 +47,19 @@ composition change applied through the transaction does
 ### Interface state
 
 - layout, panels and tool placement
+- the **visibility** of each panel (`shown`/`hidden`) — presentation state, not
+  membership
 - user preferences
 - the interface version
+
+The interface state records **presentation only**: it MAY set a panel's visibility
+and hold layout preferences, but it MUST NOT change the panel set or a panel's
+membership — those come from AIR
+([05-adaptive-ir.md](05-adaptive-ir.md),
+[RFC 0007](rfc/0007-ui-composition-layer-contract.md), #100). A change to the
+interface composition, or to the recorded interface state, belongs to the
+interface part and MUST NOT force a new data version or a new
+software-configuration version ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 ### Data state
 

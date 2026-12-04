@@ -173,19 +173,39 @@ declared as a name (`cpu`, `memory`, `gpu`, `power`), an amount and a unit.
 
 ## Interface declaration
 
-AIR declares **which panels exist and how they relate to Capabilities** (#52). It
+AIR declares **which panels exist and how they relate to Capabilities** (#100). It
 does not describe layout, animation or interaction logic; those belong to the UI
 Composition Layer ([02-architecture.md](02-architecture.md)). AIR stays small by
 not absorbing the presentation layer. A Capability declares the UI surfaces it
 can fill as its **UI extension points** in its Manifest
 ([04-capability-model.md](04-capability-model.md), #99); AIR names the panels and
-binds Capabilities to them. The validator matches the two: a Capability a panel
-places MUST declare a UI extension point with the panel's name and the `panel`
-kind, and a placement that does not match fails validation. The check covers a
+binds Capabilities to them.
+
+The panel binding model is frozen by
+[RFC 0007](rfc/0007-ui-composition-layer-contract.md) (#100):
+
+- A panel **name** is a stable key, not a display label: it binds the panel to a
+  Capability's extension point and to the interface state, and the renderer
+  localizes the text.
+- Panel names MUST be unique within one interface composition. A panel MAY place
+  zero or more Capabilities, but one alias MUST NOT appear more than once in the
+  same panel.
+- Each placement MUST match a Capability that declares a `panel`-kind extension
+  point with the panel's name; a `control`-kind extension point does not satisfy a
+  placement, and Stage 0 AIR has no construct that places a control.
+- Each placement is an independent surface instance identified by `(panel name,
+  alias)`; per-placement state is not implied by identity equality (RFC 0007).
+
+The validator checks the composition **fail-closed** before lowering. A duplicate
+panel name, a duplicate placement in one panel, an unresolved alias, or a placement
+with no matching `panel` extension point fails validation. The check covers a
 workspace's interface composition and a plan's; a plan resolves the aliases it
 `add`s or `replace`s itself, while a panel placing a base-workspace alias is left
-to the base's validation, because a plan document does not carry its base. The
-composition layer then decides which panels are shown.
+to the base's validation, because a plan document does not carry its base. The UI
+Composition Layer then decides which panels are shown from the Workspace's
+interface state — **composition** (presence, membership, visibility), not layout
+(**arrangement**, Stage 5) or drawing (**rendering**, the renderer) — and ignores a
+stale interface-state entry fail-soft without affecting valid panels.
 
 ## Contracts
 
@@ -355,6 +375,11 @@ AIR MUST pass, in order:
 4. **permission check** — every declared permission is available and no
    undeclared permission is used;
 5. **resource check** — the composition fits the Workspace's resource envelope.
+
+A plan is validated against the base Workspace it extends: its aliases MUST
+resolve against the base's AIR source, exactly as its dotted Capability IDs
+resolve against the Registry ([RFC 0006](rfc/0006-capability-registry-resolution-surface.md)
+§3). An unresolved alias is a diagnostic, never a guess.
 
 Only after all five does the compiler lower AIR to an execution structure.
 

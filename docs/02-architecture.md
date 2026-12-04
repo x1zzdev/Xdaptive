@@ -139,7 +139,7 @@ The user deals with one Workspace, not a set of programs. See
 
 **The UI framework MUST NOT control the OS.** The desktop UI is Slint, but it
 sits behind a framework-independent **UI Composition Layer**
-([16-open-questions.md](16-open-questions.md), #50, #52):
+([16-open-questions.md](16-open-questions.md), #50, #100):
 
 - AIR declares the UI panels and their relationship to Capabilities.
 - The UI Composition Layer decides which panels are shown, and when.
@@ -148,6 +148,19 @@ sits behind a framework-independent **UI Composition Layer**
 Because the composition layer is separate, Slint can be replaced without changing
 the OS's core structure. egui MAY be used for developer and debug tooling (system
 monitoring, internal panels), but it is not the user-facing desktop.
+
+The composition layer's contract is frozen by
+[RFC 0007](rfc/0007-ui-composition-layer-contract.md) (#100). Three terms stay
+distinct: **composition** is the structural result the layer owns — the panels
+present, each panel's members, each member's placement identity and each panel's
+visibility; **arrangement** is the layout computation (order, position, size),
+which is Stage 5; **rendering** is producing pixels and widgets, which the renderer
+owns. The layer's only inputs are the AIR interface composition and the Workspace's
+interface state, so the composition is deterministic. A panel's name is a stable
+key, not a display label, so the renderer localizes the text. A panel placement is
+validated fail-closed against the Capability's declared UI extension point
+([04-capability-model.md](04-capability-model.md), #99), while a stale
+interface-state entry is ignored fail-soft without affecting valid panels.
 
 Accessibility is considered from the initial design, not added later (#51):
 keyboard navigation, a clear focus model, and screen-reader support are

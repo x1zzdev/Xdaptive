@@ -117,6 +117,26 @@ type system and the async policy complete the execution semantics.
   alias to the base. Both are declaration only at Stage 0; the endpoint encoding is
   the wire format's concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
+### Unified experience
+
+- The **UI Composition Layer** sits between AIR and the renderer and owns the
+  **composition** — the panels present, each panel's members, each member's
+  placement identity and each panel's visibility — while **arrangement** (layout)
+  and **rendering** belong to Stage 5 and the renderer (#100,
+  [RFC 0007](rfc/0007-ui-composition-layer-contract.md)).
+- AIR declares the panel set and membership; a panel name is a stable **key**, not
+  a display label, so the renderer localizes it. A panel placement matches a
+  declared `panel` UI extension point (#99) and is an **independent surface
+  instance** keyed by `(panel name, alias)`; identity equality does not by itself
+  preserve per-placement state.
+- The composition layer's only inputs are the AIR interface composition and the
+  Workspace's interface state (presentation only), so the composition is
+  **deterministic**. Validation is **fail-closed**; a stale interface-state entry
+  is ignored **fail-soft** without affecting valid panels.
+- The UI framework MUST NOT control the OS: the panel composition is
+  framework-independent, so Slint (desktop) and egui (developer tooling) are
+  replaceable (#50).
+
 ### Compiler, ABI and VM
 
 - **Hybrid execution**: native and bytecode, chosen by analysis, verification and

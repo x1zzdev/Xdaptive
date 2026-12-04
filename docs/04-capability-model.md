@@ -171,13 +171,16 @@ binding** (the Module, the implementation language, and the ABI range), its **UI
 extension points**, and its **API/IPC interface**.
 
 A Capability's **UI extension points** declare how it attaches to the interface
-layer ([02-architecture.md](02-architecture.md), #52): zero or more named
+layer ([02-architecture.md](02-architecture.md), #100): zero or more named
 surfaces, each with a **kind** from the closed Stage 0 set — `panel` or
 `control`. AIR's interface composition names the panels and binds Capabilities to
 them ([05-adaptive-ir.md](05-adaptive-ir.md)); the validator matches the two — a
 Capability a panel places MUST declare a `panel` extension point with the panel's
 name — and the UI Composition Layer decides which panels are shown; the extension
-point tells it what a Capability can render. The **API/IPC interface** declares
+point tells it what a Capability can render. A `control`-kind extension point is
+declared but not placed at Stage 0, because Stage 0 AIR has no construct that
+places a control ([RFC 0007](rfc/0007-ui-composition-layer-contract.md)). The
+**API/IPC interface** declares
 how the Capability is called: a **mode** — `in-process` or `ipc` — and, for
 `ipc`, an optional **endpoint** descriptor. Both are declaration only at Stage 0;
 the transport, protocol and endpoint encoding are not frozen here, and are the
