@@ -81,3 +81,8 @@ and the workspace skeleton.
   base-workspace alias resolution (`validate_plan_against_base`) in one call, so a
   caller holding a plan and its base does not combine the two results by hand
   (`docs/05-adaptive-ir.md`, #99).
+- Stage 0 plan compilation pipeline: `adaptive-compiler` adds `compile_plan`, which
+  validates a plan document against the base Workspace it extends and lowers it
+  only when it passes, so the compiler's validate-then-lower step has a production
+  caller and a rejected plan is never lowered (`docs/06-adaptive-compiler.md`,
+  `docs/05-adaptive-ir.md`, #99).
