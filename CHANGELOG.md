@@ -95,3 +95,29 @@ and the workspace skeleton.
   `PlanCompileError` and `PlanLowerError`, so a caller that holds a Registry matches
   a `compile_plan` failure without depending on `adaptive-compiler` directly
   (`docs/04-capability-model.md`, #99).
+
+### Changed
+
+- Stage 0 AIR identifier lexical rule: an identifier starts with a letter and
+  continues with letters, digits and underscores, and a hyphen is accepted only in
+  the keyword `re-derive`, matching RFC 0003 §2 instead of a relaxed dialect.
+- Stage 0 plan lowering rejects a `migrate` declaration with
+  `PlanLowerError::UnsupportedMigration` rather than silently dropping it, so a
+  plan that declares state migration fails closed until the protocol exists
+  (`docs/05-adaptive-ir.md`, `docs/07-execution-model.md`).
+- Stage 0 specification status markers: `docs/06` marks each compiler-pipeline
+  step with its Stage 0 scope; `docs/03` and `docs/07` mark Persist, Restore,
+  Clone and the state-migration and swap protocols as target design; `docs/04`
+  and RFC 0004 record that the Manifest provenance/extension groups and the
+  Resolver compatibility judgment are not implemented; RFC 0003 records that
+  older-minor schema migration is deferred.
+
+### Fixed
+
+- Stage 0 Registry handle retirement: a Capability ID an update drops had its
+  handle reused when a later Manifest re-introduced it. The handle map is now
+  pruned so a re-introduction takes a fresh handle, honoring "retired, never
+  reused" (`docs/04-capability-model.md`).
+- Stage 0 interface validation: the validator now rejects a duplicate panel name
+  and a duplicate placement in one panel, the two interface-composition rules
+  `docs/05-adaptive-ir.md` and RFC 0007 §2 already require.
