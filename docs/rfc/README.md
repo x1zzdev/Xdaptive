@@ -41,5 +41,6 @@ The full process is [0001-rfc-process.md](0001-rfc-process.md). In short:
 | [0003](0003-air-grammar-and-type-system.md) | The Stage 0 AIR grammar and type system | accepted |
 | [0004](0004-manifest-schema-and-compatibility.md) | The Software Manifest schema and Capability compatibility relation | accepted |
 | [0006](0006-capability-registry-resolution-surface.md) | The Capability Registry resolution surface and the alias binding model | accepted |
+| [0007](0007-ui-composition-layer-contract.md) | The UI Composition Layer contract and the panel binding model | draft |
 
 RFC 0005 is reserved for the ABI wire format ([RFC 0004](0004-manifest-schema-and-compatibility.md), §6) and is not yet written.
