@@ -22,5 +22,6 @@ pub use ast::{
 };
 pub use parser::{ParseError, parse};
 pub use validator::{
-    CapabilityFacts, ValidationError, validate, validate_plan_against_base, validate_with,
+    CapabilityFacts, ValidationError, validate, validate_plan_against_base,
+    validate_plan_with_base, validate_with,
 };

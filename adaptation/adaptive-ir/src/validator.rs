@@ -12,6 +12,9 @@
 //! [`validate_plan_against_base`] supplies that base: given the Workspace a plan
 //! extends, it resolves every alias the plan references against the aliases the
 //! plan `add`s plus the base's, as RFC 0006 §3 requires of the dependency check.
+//! [`validate_plan_with_base`] runs that base half together with the document half
+//! in one call, so a caller holding a plan document and its base does not combine
+//! the two results by hand.
 
 use core::fmt;
 use std::collections::HashSet;
@@ -155,6 +158,10 @@ pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<V
 /// the base-workspace aliases are matched here against the base's Capability
 /// declarations and `facts`.
 ///
+/// This is the base half of the plan's validation; the document half is
+/// [`validate_with`]. A caller that holds the whole plan document runs both
+/// through [`validate_plan_with_base`] rather than calling each and concatenating.
+///
 /// [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
 #[must_use]
 pub fn validate_plan_against_base(
@@ -165,6 +172,32 @@ pub fn validate_plan_against_base(
     let mut errors = Vec::new();
     check_plan_references(plan, base, &mut errors);
     check_plan_base_interface_composition(plan, base, facts, &mut errors);
+    errors
+}
+
+/// Validates a plan document against the base Workspace it extends, returning
+/// every problem found.
+///
+/// This is the convenience entry point that runs the two halves of the plan's
+/// validation together: [`validate_with`] on the plan document (schema, duplicate
+/// aliases and the plan's own `add`/`replace` interface composition) and
+/// [`validate_plan_against_base`] against the base (alias resolution and the panel
+/// placements that name a base-workspace alias). A caller no longer has to call
+/// both and combine the results, and the two halves cover disjoint placements, so
+/// no error is reported twice.
+///
+/// A document that is not a plan has no base to resolve against, so only
+/// [`validate_with`] applies.
+#[must_use]
+pub fn validate_plan_with_base(
+    document: &Document,
+    base: &WorkspaceDecl,
+    facts: &impl CapabilityFacts,
+) -> Vec<ValidationError> {
+    let mut errors = validate_with(document, facts);
+    if let Declaration::Plan(plan) = &document.declaration {
+        errors.extend(validate_plan_against_base(plan, base, facts));
+    }
     errors
 }
 
@@ -446,7 +479,8 @@ mod tests {
     use std::collections::HashMap;
 
     use super::{
-        CapabilityFacts, ValidationError, validate, validate_plan_against_base, validate_with,
+        CapabilityFacts, ValidationError, validate, validate_plan_against_base,
+        validate_plan_with_base, validate_with,
     };
     use crate::ast::{CapabilityId, Declaration, WorkspaceDecl};
     use crate::parse;
@@ -912,6 +946,106 @@ plan extend "w" {
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
+        );
+    }
+
+    #[test]
+    fn validate_plan_with_base_combines_the_document_and_base_halves() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr
+    add capability stats.other as corr
+    connect corr.result -> missing.input
+}
+"#,
+        )
+        .unwrap();
+
+        // The document half reports the duplicate alias; the base half reports the
+        // unresolved reference. The combined entry point returns both.
+        assert_eq!(
+            validate_plan_with_base(&document, &base(BASE), &StubFacts::default()),
+            vec![
+                ValidationError::DuplicateAlias {
+                    alias: "corr".to_string(),
+                },
+                ValidationError::UnknownAlias {
+                    alias: "missing".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn validate_plan_with_base_reports_a_base_alias_placement_once() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // `viewer` is not plan-local, so only the base half checks the placement;
+        // the two halves cover disjoint placements, so it is not reported twice.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_plan_with_base(&document, &base(BASE), &facts),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "viewer".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn validate_plan_with_base_reports_a_plan_local_placement_once() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability data.viewer as local
+    interface { panel "data" { local } }
+}
+"#,
+        )
+        .unwrap();
+        // `local` is plan-local, so only the document half checks it; the base half
+        // skips it, so the placement is not reported twice.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_plan_with_base(&document, &base(BASE), &facts),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "local".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn validate_plan_with_base_ignores_the_base_for_a_workspace_document() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // A workspace does not extend a base, so the base argument is unused and
+        // the result matches `validate_with`.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_plan_with_base(&document, &base(BASE), &facts),
+            validate_with(&document, &facts)
         );
     }
 }
