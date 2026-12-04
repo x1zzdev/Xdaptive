@@ -13,15 +13,20 @@
 //! The compiler lowers an AIR `plan` through the [`PlanResolver`] seam. A
 //! [`Registry`] resolves Capability IDs; the base Workspace's AIR source resolves
 //! aliases. [`RegistryResolver`] composes the two, and a plan reaches the runtime
-//! carrying handles only.
+//! carrying handles only. [`compile_plan`] composes all three — the Registry's
+//! [`CapabilityFacts`](adaptive_ir::CapabilityFacts), the resolver and the
+//! compiler's validate-then-lower pipeline — so a caller holding a Registry and
+//! the base Workspace compiles a plan in one call.
 //!
 //! [`PlanResolver`]: adaptive_compiler::PlanResolver
 //! [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
 
+mod compile;
 mod manifest;
 mod registry;
 mod resolver;
 
+pub use compile::compile_plan;
 pub use manifest::{
     AdaptationDeclaration, AdaptationLevel, ApiIpcInterface, ApiIpcMode, Contract, ContractClause,
     ImplementationBinding, Interface, Manifest, Port, ProvidedCapability, SideEffect,

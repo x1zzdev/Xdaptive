@@ -1,19 +1,19 @@
-//! The PoC registry experiment: Manifest → Registry → plan lowering.
+//! The PoC registry experiment: Manifest → Registry → plan compilation.
 //!
-//! A `plan extend` is lowered against a [`Registry`] built from Manifests and the
-//! base Workspace's AIR source, and the resolved handles are applied by the runtime
+//! A `plan extend` is compiled by the compiler against a [`Registry`] built from
+//! Manifests and the base Workspace's AIR source — validated against the base it
+//! extends and then lowered to the resolved handles — and applied by the runtime
 //! as a transaction (`docs/10-adaptation-transactions.md`). The Registry resolves
 //! Capability IDs; the base Workspace resolves aliases
 //! ([RFC 0006](../../docs/rfc/0006-capability-registry-resolution-surface.md)).
+//! [`compile_plan`] composes the Registry's facts and resolver with the compiler's
+//! pipeline, so the experiment calls one entry point.
 
-use adaptive_compiler::lower_plan;
 use adaptive_core::{
     AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
 };
-use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, parse, validate};
-use adaptive_registry::{
-    Manifest, ProvidedCapability, Registry, RegistryResolver, SoftwareIdentity,
-};
+use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, parse};
+use adaptive_registry::{Manifest, ProvidedCapability, Registry, SoftwareIdentity, compile_plan};
 use adaptive_workspace_runtime::{InProcessExecutor, WorkspaceRuntime};
 
 /// The base Workspace: it binds `csv.reader` as the alias `reader`.
@@ -75,24 +75,15 @@ fn base_workspace() -> adaptive_ir::WorkspaceDecl {
     workspace
 }
 
-fn plan() -> adaptive_ir::PlanDecl {
-    let document = parse(PLAN).expect("AIR parses");
-    assert!(validate(&document).is_empty(), "AIR validates");
-    let Declaration::Plan(plan) = document.declaration else {
-        panic!("expected a plan");
-    };
-    plan
-}
-
 #[test]
 fn a_manifest_backed_plan_lowers_and_commits_as_a_transaction() {
     let registry = registry();
     let base = base_workspace();
-    let resolver = RegistryResolver::new(&registry, &base);
+    let document = parse(PLAN).expect("AIR parses");
 
     // Handles follow registration order: csv.reader=1, csv.fast_reader=2,
     // stats.correlation=3, chart.scatter=4.
-    let plan = lower_plan(&plan(), &resolver).expect("the plan lowers");
+    let plan = compile_plan(&registry, &document, &base).expect("the plan compiles");
     assert_eq!(
         plan,
         AdaptationPlan::new(vec![
