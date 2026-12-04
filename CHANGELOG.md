@@ -91,3 +91,7 @@ and the workspace skeleton.
   `RegistryResolver` over the base Workspace with the compiler's validate-then-lower
   pipeline, so a caller holding a Registry and the base Workspace compiles a plan in
   one call (`docs/06-adaptive-compiler.md`, `docs/04-capability-model.md`, #99).
+- Stage 0 Registry plan-compilation errors: `adaptive-registry` re-exports
+  `PlanCompileError` and `PlanLowerError`, so a caller that holds a Registry matches
+  a `compile_plan` failure without depending on `adaptive-compiler` directly
+  (`docs/04-capability-model.md`, #99).
