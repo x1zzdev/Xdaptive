@@ -110,8 +110,10 @@ type system and the async policy complete the execution semantics.
 - A Capability declares its **UI extension points** and its **API/IPC interface**
   (#99): named interface-layer surfaces, each with a `panel` or `control` kind,
   and a call mode (`in-process` or `ipc`) with an optional endpoint descriptor.
-  Both are declaration only at Stage 0; the endpoint encoding is the wire format's
-  concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
+  The validator matches AIR's interface composition against the declared points —
+  a Capability a panel places MUST declare a `panel` extension point with the
+  panel's name. Both are declaration only at Stage 0; the endpoint encoding is the
+  wire format's concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
 ### Compiler, ABI and VM
 

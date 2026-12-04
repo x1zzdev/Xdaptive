@@ -1905,3 +1905,21 @@ RFC 0004 §2에 동결했다. 권위 문서는 `docs/04-capability-model.md`, �
   동결하지 않고 와이어 포맷의 소관으로 둔다.
 
 상세 근거: `docs/rfc/0004-manifest-schema-and-compatibility.md`.
+
+# 부록 N. 2026-12-04 검증기의 panel↔UI 확장점 일치 검사 연결 (#99 후속)
+
+AIR의 인터페이스 구성이 패널을 이름 짓고 Capability를 패널에 바인딩할 때, 검증기가
+그 배치를 Manifest의 **UI 확장점** 선언과 대조하도록 연결했다. 패널이 배치한
+Capability는 **패널 이름과 같은 `panel` 종류 확장점**을 선언해야 하며, 그렇지 않은
+배치는 검증에서 거부된다. 어느 패널을 표시할지 결정하는 것은 여전히 UI Composition
+Layer의 몫이다.
+
+- 검증기는 `CapabilityFacts` seam(컴파일러의 `PlanResolver` seam과 같은 모양)을 통해
+  선언을 읽고, Registry가 이를 구현한다 — 검증기는 Registry 구현에 의존하지 않는다.
+- 일치 검사는 다섯 검증 단계 중 **type check**에 포함된다(단계 수는 늘리지 않는다).
+- Capability 미등록은 이 검사의 소관이 아니라 dependency check의 소관이므로, 사실
+  출처가 모르는 Capability는 이 단계에서 조용히 넘긴다.
+
+권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
+
+상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.

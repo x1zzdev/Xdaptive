@@ -179,7 +179,10 @@ Composition Layer ([02-architecture.md](02-architecture.md)). AIR stays small by
 not absorbing the presentation layer. A Capability declares the UI surfaces it
 can fill as its **UI extension points** in its Manifest
 ([04-capability-model.md](04-capability-model.md), #99); AIR names the panels and
-binds Capabilities to them, and the composition layer matches the two.
+binds Capabilities to them. The validator matches the two: a Capability a panel
+places MUST declare a UI extension point with the panel's name and the `panel`
+kind, and a placement that does not match fails validation. The composition layer
+then decides which panels are shown.
 
 ## Contracts
 
@@ -342,8 +345,9 @@ dotted identities it names to registered Capability ids is the Registry's job
 AIR MUST pass, in order:
 
 1. **parse** — the document is well-formed;
-2. **type check** — every connection is type-compatible
-   ([04-capability-model.md](04-capability-model.md));
+2. **type check** — every connection is type-compatible and every panel's
+   Capability declares a matching UI extension point
+   ([04-capability-model.md](04-capability-model.md), #99);
 3. **dependency check** — every Capability and dependency resolves;
 4. **permission check** — every declared permission is available and no
    undeclared permission is used;

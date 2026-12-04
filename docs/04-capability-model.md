@@ -174,13 +174,14 @@ A Capability's **UI extension points** declare how it attaches to the interface
 layer ([02-architecture.md](02-architecture.md), #52): zero or more named
 surfaces, each with a **kind** from the closed Stage 0 set — `panel` or
 `control`. AIR's interface composition names the panels and binds Capabilities to
-them ([05-adaptive-ir.md](05-adaptive-ir.md)); the UI Composition Layer decides
-which panels are shown, and the extension point tells it what a Capability can
-render. The **API/IPC interface** declares how the Capability is called: a
-**mode** — `in-process` or `ipc` — and, for `ipc`, an optional **endpoint**
-descriptor. Both are declaration only at Stage 0; the transport, protocol and
-endpoint encoding are not frozen here, and are the wire format's concern
-(RFC 0005).
+them ([05-adaptive-ir.md](05-adaptive-ir.md)); the validator matches the two — a
+Capability a panel places MUST declare a `panel` extension point with the panel's
+name — and the UI Composition Layer decides which panels are shown; the extension
+point tells it what a Capability can render. The **API/IPC interface** declares
+how the Capability is called: a **mode** — `in-process` or `ipc` — and, for
+`ipc`, an optional **endpoint** descriptor. Both are declaration only at Stage 0;
+the transport, protocol and endpoint encoding are not frozen here, and are the
+wire format's concern (RFC 0005).
 
 The extension area is deliberately open: analysis metadata — fidelity detail,
 verification evidence, trust scores — grows there without reopening the schema,
