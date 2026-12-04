@@ -2032,3 +2032,17 @@ alias만 검사하므로, plan 패널이 base alias를 base가 선언하지 않�
 
 상세 근거: `docs/05-adaptive-ir.md`, `docs/06-adaptive-compiler.md`,
 `docs/10-adaptation-transactions.md`.
+
+# 부록 S. 2026-12-04 검증된 migrate 선언을 트랜잭션 test 단계로 전달
+
+부록 R에서 `migrate`는 런타임이 검증하되 실행하지 않고, 상태 소유자가 test
+단계에서 상태를 옮긴다고 정했다. 그러나 test 단계는 후보 Workspace만 받아,
+소유자가 이전 지시를 계획에서 직접 다시 읽어야 했다.
+
+- **seam.** stage는 계획의 `migrate` 선언을 순서대로 모아 후보와 함께
+  반환하고, `adapt`는 test 클로저에 후보와 검증된 이전 선언을 넘긴다. 소유자는
+  이제 런타임이 건네준 지시를 쓰며 계획을 되짚지 않는다.
+- **범위 불변.** 검증 규칙(양끝 바인딩, 제자리 이전)과 상태 이동의 소유자 책임은
+  그대로다. 런타임은 여전히 상태를 옮기지 않는다.
+
+권위 문서는 `docs/07-execution-model.md`·`docs/10-adaptation-transactions.md`.

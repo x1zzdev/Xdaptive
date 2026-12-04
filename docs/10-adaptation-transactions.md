@@ -76,7 +76,8 @@ changes to apply, expressed over the Workspace's Capability ids. The runtime:
 1. **snapshots** the current Workspace;
 2. **validates** the plan against the current composition (step 3);
 3. **stages** it against a candidate copy (step 4);
-4. **tests** the candidate (step 5);
+4. **tests** the candidate (step 5), handing it the validated `migrate`
+   declarations;
 5. **commits** by swapping the whole Workspace in one step, or **rolls back** by
    discarding the candidate.
 
@@ -108,7 +109,8 @@ accepted when bound in the snapshot (it may have been replaced away) or the
 candidate, and its **to** end is the post-change Capability, so it MUST be bound in
 the candidate. The migration does not itself change the composition and is not
 executed by the runtime — it is the declared instruction the state owner follows
-inside the test step ([07-execution-model.md](07-execution-model.md)). The
+inside the test step, which the runtime hands the validated `migrate`
+declarations ([07-execution-model.md](07-execution-model.md)). The
 Workspace therefore holds the resolved **connections** and **interface
 composition** alongside its Capability bindings
 ([03-workspace.md](03-workspace.md)).

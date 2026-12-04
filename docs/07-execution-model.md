@@ -107,8 +107,8 @@ does not yet move the state: `adapt` applies the composition change and takes an
 opaque test closure
 ([10-adaptation-transactions.md](10-adaptation-transactions.md)); the
 migration/re-derivation step and the per-engine checkpoint are not implemented,
-so the caller performs the state transfer inside that closure, using the
-declared migration as its instruction.
+so the caller performs the state transfer inside that closure, which the runtime
+hands the plan's validated `migrate` declarations as its instruction.
 
 The policy deliberately does not force one state model on every Capability: a
 file system and an AI inference engine hold state of a completely different

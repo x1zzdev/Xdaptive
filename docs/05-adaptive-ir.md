@@ -375,7 +375,8 @@ declaration names the state crossing from the pre-change Capability (resolved
 against the base) to the post-change Capability (resolved against the plan), and
 whether the state is moved or re-derived; the runtime **validates** the
 declaration, and the state transfer itself is performed by the state owner
-inside the transaction's test step ([07-execution-model.md](07-execution-model.md),
+inside the transaction's test step, which the runtime hands the validated
+declaration ([07-execution-model.md](07-execution-model.md),
 [10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 ## Validation before execution
