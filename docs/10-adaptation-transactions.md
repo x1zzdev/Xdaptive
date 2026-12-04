@@ -103,13 +103,15 @@ A resolved plan carries more than bindings: a `connect` is a resolved edge, an
 `interface` block adds panels to the composition, and a `migrate` is a resolved
 state-migration declaration. Staging applies a connection and a panel to the
 candidate, rejecting a duplicate edge or a duplicate panel name fail-closed, and
-**validates** a migration against the composition as it evolves (both ends MUST
-be bound; a migration in place is allowed). The migration does not itself change
-the composition and is not executed by the runtime — it is the declared
-instruction the state owner follows inside the test step
-([07-execution-model.md](07-execution-model.md)). The Workspace therefore holds
-the resolved **connections** and **interface composition** alongside its
-Capability bindings ([03-workspace.md](03-workspace.md)).
+**validates** a migration: its **from** end is the pre-change Capability, so it is
+accepted when bound in the snapshot (it may have been replaced away) or the
+candidate, and its **to** end is the post-change Capability, so it MUST be bound in
+the candidate. The migration does not itself change the composition and is not
+executed by the runtime — it is the declared instruction the state owner follows
+inside the test step ([07-execution-model.md](07-execution-model.md)). The
+Workspace therefore holds the resolved **connections** and **interface
+composition** alongside its Capability bindings
+([03-workspace.md](03-workspace.md)).
 
 ## Guarantees
 
