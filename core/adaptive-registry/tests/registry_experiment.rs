@@ -17,7 +17,7 @@ use adaptive_registry::{
     Manifest, PlanCompileError, PlanLowerError, ProvidedCapability, Registry, SoftwareIdentity,
     compile_plan,
 };
-use adaptive_workspace_runtime::{InProcessExecutor, WorkspaceRuntime};
+use adaptive_workspace_runtime::{InProcessExecutor, StatePreservation, WorkspaceRuntime};
 
 /// The base Workspace: it binds `csv.reader` as the alias `reader`.
 const BASE: &str = r#"
@@ -110,8 +110,8 @@ fn a_manifest_backed_plan_lowers_and_commits_as_a_transaction() {
         software: 1,
         ..WorkspaceVersion::default()
     };
-    let version = runtime
-        .adapt(&plan, bump, |_, _| true)
+    let outcome = runtime
+        .adapt(&plan, bump, |_, _| StatePreservation::Migrated)
         .expect("the change commits");
 
     let bound: Vec<CapabilityId> = runtime
@@ -128,7 +128,7 @@ fn a_manifest_backed_plan_lowers_and_commits_as_a_transaction() {
             CapabilityId::new(4)
         ]
     );
-    assert_eq!(version.software, 1);
+    assert_eq!(outcome.version.software, 1);
 }
 
 #[test]

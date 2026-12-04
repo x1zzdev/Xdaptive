@@ -20,7 +20,7 @@ use adaptive_core::{
 use adaptive_ir::{
     CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, WorkspaceDecl, parse,
 };
-use adaptive_workspace_runtime::{InProcessExecutor, WorkspaceRuntime};
+use adaptive_workspace_runtime::{InProcessExecutor, StatePreservation, WorkspaceRuntime};
 
 /// A plan that adds two Capabilities, swaps the reader's implementation,
 /// connects them, adds a panel and migrates the reader's state.
@@ -161,7 +161,7 @@ fn an_air_plan_compiles_and_commits_as_a_transaction() {
         software: 1,
         ..WorkspaceVersion::default()
     };
-    let version = runtime
+    let outcome = runtime
         .adapt(&plan, bump, |_candidate, migrations| {
             // The compiler lowered the AIR `migrate reader -> reader by
             // re-derive`, and the runtime hands the validated declaration to the
@@ -174,7 +174,8 @@ fn an_air_plan_compiles_and_commits_as_a_transaction() {
                     true,
                 )]
             );
-            true
+            // The declaration selects the re-derivation path (step 2).
+            StatePreservation::ReDerived
         })
         .expect("the change commits");
 
@@ -199,5 +200,6 @@ fn an_air_plan_compiles_and_commits_as_a_transaction() {
         committed.interface[0].capabilities,
         vec![CapabilityId::new(3)]
     );
-    assert_eq!(version.software, 1);
+    assert_eq!(outcome.version.software, 1);
+    assert_eq!(outcome.state, StatePreservation::ReDerived);
 }

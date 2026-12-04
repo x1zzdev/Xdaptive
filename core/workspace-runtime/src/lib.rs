@@ -26,6 +26,7 @@ mod transaction;
 pub use adaptive_core::{AdaptationPlan, PlanOp};
 pub use executor::{ExecutionError, Executor, InProcessExecutor, Trust};
 pub use lifecycle::{
-    AdaptError, GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError, WorkspaceRuntime,
+    AdaptError, AdaptOutcome, GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError,
+    StatePreservation, WorkspaceRuntime,
 };
 pub use transaction::PlanError;

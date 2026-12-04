@@ -20,14 +20,18 @@
 //! transaction's `test` closure is where the PoC plugs its verification. The
 //! swap plan carries a `migrate` declaration, and the test step carries the state
 //! along the **validated** instruction the runtime hands it rather than reading
-//! the plan back out.
+//! the plan back out. It returns the three-step policy's outcome — `Migrated`,
+//! `ReDerived`, or `Rejected` — so the runtime, not the caller, owns the
+//! commit-or-reject decision.
 
 use adaptive_core::{
     AdaptationPlan, CapabilityId, Migration, PlanOp, TaskGoal, Workspace, WorkspaceId,
     WorkspaceVersion,
 };
 use adaptive_data_engine::{Engine, Table, Tolerance, state_preserved, statistics_equivalent};
-use adaptive_workspace_runtime::{AdaptError, InProcessExecutor, WorkspaceRuntime};
+use adaptive_workspace_runtime::{
+    AdaptError, InProcessExecutor, StatePreservation, WorkspaceRuntime,
+};
 
 /// A table with a spread in both columns, so the statistics are non-trivial and
 /// a dropped or duplicated row changes the result.
@@ -130,7 +134,7 @@ fn a_migrated_swap_passes_both_layers_and_commits() {
     let snapshot = running_state();
 
     let mut runtime = runtime();
-    let version = runtime
+    let outcome = runtime
         .adapt(&swap_plan(false), bump(), |_candidate, migrations| {
             // 6. The state owner follows the validated instruction the runtime
             // handed the test step: move the state across directly (step 1 of
@@ -148,12 +152,19 @@ fn a_migrated_swap_passes_both_layers_and_commits() {
             let after = replacement.statistics();
             let equivalent = statistics_equivalent(&before, &after, Tolerance::POC);
 
-            integrity && equivalent
+            // The test step reports the policy outcome, not a bare pass/fail:
+            // step 1 preserved the state, or the change is rejected (step 3).
+            if integrity && equivalent {
+                StatePreservation::Migrated
+            } else {
+                StatePreservation::Rejected
+            }
         })
         .expect("the swap passes both layers");
 
     // The commit applied the version increment and the composition change.
-    assert_eq!(version, bump());
+    assert_eq!(outcome.version, bump());
+    assert_eq!(outcome.state, StatePreservation::Migrated);
     assert_eq!(runtime.workspace().version, bump());
     assert_eq!(runtime.workspace().capabilities[0].capability, REPLACEMENT);
 }
@@ -167,7 +178,7 @@ fn a_re_derived_swap_passes_both_layers_and_commits() {
     let snapshot = running_state();
 
     let mut runtime = runtime();
-    let version = runtime
+    let outcome = runtime
         .adapt(&swap_plan(true), bump(), |_candidate, migrations| {
             // 6. The instruction's `re_derive` flag selects the rebuild path
             // (step 2 of the three-step policy).
@@ -184,11 +195,17 @@ fn a_re_derived_swap_passes_both_layers_and_commits() {
             let after = replacement.statistics();
             let equivalent = statistics_equivalent(&before, &after, Tolerance::POC);
 
-            integrity && equivalent
+            // Step 2 preserved the state; a failure would be step 3 (reject).
+            if integrity && equivalent {
+                StatePreservation::ReDerived
+            } else {
+                StatePreservation::Rejected
+            }
         })
         .expect("the re-derived swap passes both layers");
 
-    assert_eq!(version, bump());
+    assert_eq!(outcome.version, bump());
+    assert_eq!(outcome.state, StatePreservation::ReDerived);
     assert_eq!(runtime.workspace().capabilities[0].capability, REPLACEMENT);
 }
 
@@ -206,10 +223,16 @@ fn a_change_that_loses_state_is_rejected_and_rolled_back() {
     let error = runtime
         .adapt(&swap_plan(false), bump(), |_candidate, _migrations| {
             // A migration that advances the position without recording the
-            // observation breaks the `position == count` invariant.
+            // observation breaks the `position == count` invariant, so the state
+            // layer reports it as unpreserved and the test step rejects the change
+            // (step 3 of the policy).
             let mut dropped = snapshot;
             dropped.position += 1;
-            state_preserved(&snapshot, &dropped, Tolerance::POC)
+            if state_preserved(&snapshot, &dropped, Tolerance::POC) {
+                StatePreservation::Migrated
+            } else {
+                StatePreservation::Rejected
+            }
         })
         .expect_err("the state layer rejects the lossy migration");
 

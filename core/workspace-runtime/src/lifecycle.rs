@@ -212,7 +212,8 @@ pub enum AdaptError {
     Lifecycle(LifecycleError),
     /// The plan is not valid against the current composition (step 3).
     Plan(PlanError),
-    /// The staged change failed its test (step 5); the Workspace was rolled back.
+    /// The staged change was rejected by its test (step 5); the Workspace was
+    /// rolled back.
     TestFailed,
 }
 
@@ -238,6 +239,48 @@ impl From<PlanError> for AdaptError {
     fn from(error: PlanError) -> Self {
         Self::Plan(error)
     }
+}
+
+/// How the **three-step state policy** preserved a change's state
+/// ([07-execution-model.md](../../docs/07-execution-model.md), #74).
+///
+/// The test step of an adaptation transaction returns this to the runtime. The
+/// caller no longer reports a bare pass/fail: it MUST name *which* step of the
+/// policy preserved the state, so a direct migration and a re-derivation are
+/// distinguishable and the runtime owns the commit-or-reject decision the result
+/// drives. A change that carries no state trivially satisfies step 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatePreservation {
+    /// Step 1: the existing state was moved directly into the new Capability.
+    Migrated,
+    /// Step 2: the state was reconstructed from the original inputs or stored
+    /// data.
+    ReDerived,
+    /// Step 3: neither method could preserve the state safely; the change is
+    /// rejected and rolled back.
+    Rejected,
+}
+
+impl StatePreservation {
+    /// Whether the state was preserved, so the change may commit.
+    #[must_use]
+    pub const fn preserves_state(self) -> bool {
+        matches!(self, Self::Migrated | Self::ReDerived)
+    }
+}
+
+/// The result of a committed adaptation transaction
+/// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
+///
+/// A committed transaction never reports [`StatePreservation::Rejected`] — that
+/// outcome rolls back instead — so `state` is [`StatePreservation::Migrated`] or
+/// [`StatePreservation::ReDerived`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdaptOutcome {
+    /// The Workspace version after the commit.
+    pub version: WorkspaceVersion,
+    /// How the three-step state policy preserved the state.
+    pub state: StatePreservation,
 }
 
 /// The outcome of a gated Capability execution.
@@ -365,13 +408,15 @@ impl<E: Executor> WorkspaceRuntime<E> {
     /// **Adapt** — applies a change plan as a transaction.
     ///
     /// The change is prepared against a candidate copy of the Workspace and the
-    /// running Workspace is replaced only when the candidate passes `test`
+    /// running Workspace is replaced only when the candidate's `test` preserves
+    /// its state
     /// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
     /// If the plan is invalid against the current composition, or `test` returns
-    /// `false`, the change is rolled back and the Workspace is left at its
-    /// previous consistent version. The version increment `bump` is applied at
-    /// **commit**, so a previewed or rolled-back change does not advance the
-    /// version. The committed version tuple is returned on success.
+    /// [`StatePreservation::Rejected`], the change is rolled back and the
+    /// Workspace is left at its previous consistent version. The version increment
+    /// `bump` is applied at **commit**, so a previewed or rolled-back change does
+    /// not advance the version. The committed [`AdaptOutcome`] — the version and
+    /// the state-preservation step — is returned on success.
     ///
     /// `test` is step 5 of the procedure: the check that the changed environment
     /// is correct. The PoC plugs its two-layer verification in here
@@ -379,7 +424,9 @@ impl<E: Executor> WorkspaceRuntime<E> {
     /// plan's **validated** `migrate` declarations — the state owner's instruction
     /// for the state transfer, in plan order
     /// ([07-execution-model.md](../../docs/07-execution-model.md)) — so it does
-    /// not read them back out of the plan itself.
+    /// not read them back out of the plan itself. It returns the
+    /// [`StatePreservation`] the policy reached; the runtime commits only when the
+    /// state was preserved and otherwise rolls back.
     ///
     /// # Errors
     ///
@@ -389,19 +436,23 @@ impl<E: Executor> WorkspaceRuntime<E> {
         &mut self,
         plan: &AdaptationPlan,
         bump: WorkspaceVersion,
-        test: impl FnOnce(&Workspace, &[Migration]) -> bool,
-    ) -> Result<WorkspaceVersion, AdaptError> {
+        test: impl FnOnce(&Workspace, &[Migration]) -> StatePreservation,
+    ) -> Result<AdaptOutcome, AdaptError> {
         self.guard(Operation::Adapt)?; // phase
         let snapshot = self.workspace.clone(); // 1. Snapshot
         let staged = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
-        if !test(&staged.workspace, &staged.migrations) {
-            // 5. Test failed
+        let state = test(&staged.workspace, &staged.migrations); // 5. Test
+        if !state.preserves_state() {
+            // 5. Test rejected the change
             return Err(AdaptError::TestFailed); // 7. Rollback (discard the candidate)
         }
         let mut candidate = staged.workspace; // 6. Commit: the tested candidate
         candidate.version = bumped(snapshot.version, bump); // 6. Commit: increment at commit
         self.workspace = candidate; // 6. Commit (atomic swap)
-        Ok(self.workspace.version)
+        Ok(AdaptOutcome {
+            version: self.workspace.version,
+            state,
+        })
     }
 
     /// **Persist** — returns the Workspace version to save.
@@ -493,7 +544,7 @@ mod tests {
 
     use super::{
         AdaptError, GateOutcome, Lifecycle, LifecycleError, Operation, RuntimeError,
-        WorkspaceRuntime,
+        StatePreservation, WorkspaceRuntime,
     };
     use crate::executor::{ExecutionError, InProcessExecutor, Trust};
     use crate::transaction::PlanError;
@@ -763,11 +814,12 @@ mod tests {
             .expect("extend succeeds");
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
-        let version = runtime
-            .adapt(&plan, bump_software(), |_, _| true)
+        let outcome = runtime
+            .adapt(&plan, bump_software(), |_, _| StatePreservation::Migrated)
             .expect("adapt commits");
 
-        assert_eq!(version.software, 1);
+        assert_eq!(outcome.version.software, 1);
+        assert_eq!(outcome.state, StatePreservation::Migrated);
         assert_eq!(runtime.workspace().capabilities.len(), 2);
         assert_eq!(runtime.workspace().version.software, 1);
     }
@@ -796,7 +848,7 @@ mod tests {
         runtime
             .adapt(&plan, bump_software(), |_candidate, migrations| {
                 seen = migrations.to_vec();
-                true
+                StatePreservation::ReDerived
             })
             .expect("adapt commits");
 
@@ -818,7 +870,7 @@ mod tests {
         let before = runtime.workspace().clone();
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
-        let result = runtime.adapt(&plan, bump_software(), |_, _| false);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| StatePreservation::Rejected);
 
         assert_eq!(result, Err(AdaptError::TestFailed));
         assert_eq!(runtime.workspace(), &before);
@@ -834,7 +886,7 @@ mod tests {
         // Capability 10 is already bound.
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(10))]);
 
-        let result = runtime.adapt(&plan, bump_software(), |_, _| true);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| StatePreservation::Migrated);
 
         assert_eq!(
             result,
@@ -850,7 +902,7 @@ mod tests {
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
         let mut runtime = WorkspaceRuntime::create(workspace(1), InProcessExecutor::new());
 
-        let result = runtime.adapt(&plan, bump_software(), |_, _| true);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| StatePreservation::Migrated);
 
         assert_eq!(
             result,
