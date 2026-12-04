@@ -67,3 +67,8 @@ and the workspace skeleton.
   to a plan's `interface` composition, resolving the aliases the plan `add`s or
   `replace`s itself and leaving a base-workspace alias to the base, because a plan
   document does not carry its base (`docs/05-adaptive-ir.md`, #99).
+- Stage 0 plan alias resolution: `adaptive-ir` resolves a plan's alias references
+  — a `connect`, a contract, a gate, a `migrate` and a panel placement — against
+  the aliases the plan `add`s plus the base Workspace's, and a `replace` against
+  the base, through `validate_plan_against_base` (`docs/05-adaptive-ir.md`,
+  RFC 0006 §3).
