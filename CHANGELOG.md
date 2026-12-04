@@ -103,6 +103,13 @@ and the workspace skeleton.
 
 ### Changed
 
+- Stage 0 state-preservation seam: `adaptive-workspace-runtime`'s transaction test
+  step now returns the three-step policy's outcome (`StatePreservation`:
+  `Migrated`, `ReDerived` or `Rejected`) instead of a bare `bool`, and `adapt`
+  returns the committed `AdaptOutcome` — the version and the step — so the runtime
+  owns the commit-or-reject decision and a migration is distinguishable from a
+  re-derivation (`docs/07-execution-model.md`,
+  `docs/10-adaptation-transactions.md`, #74).
 - Stage 0 migrate seam: `adaptive-workspace-runtime` hands a plan's validated
   `migrate` declarations to the transaction's test step, so the state owner reads
   the state-migration instruction from the runtime instead of the plan itself
