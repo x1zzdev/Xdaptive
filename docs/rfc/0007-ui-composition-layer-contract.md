@@ -126,27 +126,54 @@ names. The binding rules are normative:
 - A Capability MAY be placed in **more than one panel**, provided it declares a
   `panel` extension point for each such panel name. The extension-point rule
   governs; there is no separate cross-panel uniqueness rule.
+- Each placement is an **independent surface instance**, not a second view of one
+  shared surface. A Capability placed in panel `A` and panel `B` renders into two
+  distinct surfaces — its extension points named `A` and `B` — and its
+  per-placement state and interaction MUST be addressable **independently**. A
+  placement's identity is the pair `(panel name, alias)` (unique per the rules
+  above), and the panel composition MUST expose that identity, so a later UI-state
+  or interaction feature keys on the placement and MUST NOT assume two placements
+  of one Capability share state.
 
 A **`control`** extension point is declared but not placed at Stage 0: AIR's
 Stage 0 grammar has no construct that places a control ([RFC
 0003](0003-air-grammar-and-type-system.md)). Placing controls is a later addition
 and MUST NOT change the panel rules above.
 
-### 3 · Visibility and the panel composition
+### 3 · Visibility, inputs and the panel composition
 
-The composition layer computes a **panel composition** from the AIR interface
-composition and the Workspace interface state:
+The composition layer computes a **panel composition** from exactly two inputs:
+the AIR interface composition and the Workspace interface state. Those are its
+**only** inputs; it MUST NOT read task state, data values, wall-clock time, model
+output or renderer state to decide the composition. Closing the input set is what
+makes the composition reproducible and testable.
 
-- A panel present in AIR is part of the composition. Its **visibility**
-  (`shown`/`hidden`) MUST be decided by the composition layer from the interface
-  state, and MUST NOT be fixed by AIR.
+The interface state's **allowed range** is presentation only:
+
+- it MAY set a panel's **visibility** (`shown`/`hidden`) and hold presentation
+  preferences (layout, ordering, tool placement);
+- it MUST NOT change the **panel set** or a panel's **membership** — those come
+  from AIR alone;
+- it MUST NOT name a Capability, placement or extension point that AIR did not
+  declare.
+
+The resulting rules are normative:
+
+- A panel present in AIR is part of the composition. Its **visibility** MUST be
+  decided by the composition layer from the interface state, and MUST NOT be fixed
+  by AIR.
 - Hiding a panel MUST retain its members. Visibility is presentation state, not
   membership: hiding is not removal.
-- An interface-state entry that names a panel **no longer present in AIR** MUST be
-  ignored (fail-soft). A stale entry MUST NOT resurrect a removed panel.
+- An interface-state entry that names a panel **no longer present in AIR**, or is
+  otherwise unknown, MUST be ignored (fail-soft). A stale entry MUST NOT resurrect
+  a removed panel.
+- Ignoring a stale entry MUST be **local**. Valid panels — their existence,
+  membership and visibility — MUST be computed as if the stale entry were absent,
+  and MUST NOT be affected by it. Dropping a stale entry MUST NOT hide, remove or
+  reorder any valid panel.
 - The composition MUST be **deterministic**: the same AIR interface composition and
-  the same interface state MUST yield the same panel composition. This is what
-  makes the layer testable ([14-evaluation.md](../14-evaluation.md)).
+  the same interface state MUST yield the same panel composition, so the layer is
+  testable ([14-evaluation.md](../14-evaluation.md)).
 
 The composition layer MUST NOT invent a panel, a placement, or a member that AIR
 did not declare.
@@ -166,9 +193,10 @@ validation — and MUST NOT lower — when any of the following holds:
   (name or kind) — the existing check (#99).
 
 **Composition (fail-soft).** At composition time, a stale interface-state entry
-(a panel no longer declared by AIR) MUST be ignored, not raised as an error. A
-removed panel is a normal result of an interface change, and the saved state that
-referred to it is not a fault.
+(a panel no longer declared by AIR) MUST be ignored, not raised as an error, and
+the ignore MUST be **local** (§3): the valid panels are unaffected. A removed
+panel is a normal result of an interface change, and the saved state that referred
+to it is not a fault.
 
 A failure to render — a renderer fault — is a renderer concern and MUST NOT change
 the panel composition or the Workspace version.
@@ -282,7 +310,11 @@ On acceptance, this RFC updates:
 - [04-capability-model.md](../04-capability-model.md) — the UI extension point
   section notes that a `control` extension point is not placed at Stage 0.
 - [16-open-questions.md](../16-open-questions.md) — records the UI-composition
-  decision (the composition part of #52) and adds the new sub-questions above.
+  decision as a **new** ledger entry (the next free number, #100), **without
+  reinterpreting #52**: #52's existing meaning is preserved, the existing
+  UI-composition references currently written as #52 are re-pointed to the new
+  entry, and the relationship between the two is recorded explicitly. Adds the new
+  sub-questions above.
 - [17-adr.md](../17-adr.md) — adds the UI Composition Layer decision.
 - [rfc/README.md](README.md) — lists this RFC.
 - [vision.ko.md](../vision.ko.md) — records the decision in the Korean master.
