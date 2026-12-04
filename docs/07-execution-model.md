@@ -99,6 +99,12 @@ first step that applies is used ([16-open-questions.md](16-open-questions.md),
 3. **Reject the change.** If neither method can preserve the state safely, the
    change is refused before it is applied.
 
+**Stage 0 status:** the migration protocol is the target design. The runtime's
+`adapt` applies the composition change and takes an opaque test closure
+([10-adaptation-transactions.md](10-adaptation-transactions.md)); the
+migration/re-derivation step and the per-engine checkpoint are not implemented,
+so the caller performs the state transfer inside that closure.
+
 The policy deliberately does not force one state model on every Capability: a
 file system and an AI inference engine hold state of a completely different
 nature, and each MUST be free to declare the method that fits it.
@@ -139,6 +145,10 @@ OS is not one that can always change, but one that changes only when it can do s
 safely.
 
 ## Swapping a running Capability
+
+**Stage 0 status:** the drain, cancellation and compensation protocol below is
+the target design and is not implemented. The runtime swaps the composition
+atomically in one step ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 A Capability is replaced while it may be working, so the swap is a **graceful
 drain first, limited cancellation second** ([16-open-questions.md](16-open-questions.md),

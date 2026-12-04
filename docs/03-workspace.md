@@ -87,6 +87,13 @@ A Workspace is an independent object the OS manages:
 8. **Clone** — duplicate the environment.
 9. **Terminate** — end the environment.
 
+**Stage 0 status:** the reference implementation implements the phase machine for
+these nine operations ([07-execution-model.md](07-execution-model.md)), but
+**Persist** and **Restore** are skeletons — they read and write the version tuple
+only, with no storage behind them — and **Clone** duplicates the composition in
+full. The copy-on-write sharing described below is the target design, not a
+current guarantee.
+
 ## State versus running memory
 
 A Workspace's **saved state** and a running process's **memory state** are
@@ -105,6 +112,11 @@ not a single counter. See [10-adaptation-transactions.md](10-adaptation-transact
 for how a change is applied across them.
 
 ## Persistence strategy
+
+**Stage 0 status:** the storage below is the target design. The reference
+implementation keeps a Workspace in memory: it has no SQLite metadata store,
+content-addressed store, snapshot, manifest-of-hashes or GC yet
+([12-roadmap.md](12-roadmap.md)).
 
 Copying all data on every change is not acceptable. The storage is **SQLite plus
 content-addressed storage** (#27), separating metadata from large content, and it
