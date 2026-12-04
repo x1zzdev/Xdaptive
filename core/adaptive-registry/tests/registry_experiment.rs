@@ -13,7 +13,10 @@ use adaptive_core::{
     AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
 };
 use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, parse};
-use adaptive_registry::{Manifest, ProvidedCapability, Registry, SoftwareIdentity, compile_plan};
+use adaptive_registry::{
+    Manifest, PlanCompileError, PlanLowerError, ProvidedCapability, Registry, SoftwareIdentity,
+    compile_plan,
+};
 use adaptive_workspace_runtime::{InProcessExecutor, WorkspaceRuntime};
 
 /// The base Workspace: it binds `csv.reader` as the alias `reader`.
@@ -126,4 +129,30 @@ fn a_manifest_backed_plan_lowers_and_commits_as_a_transaction() {
         ]
     );
     assert_eq!(version.software, 1);
+}
+
+#[test]
+fn an_unresolved_capability_is_reported_through_the_re_exported_error() {
+    // A caller that only depends on the Registry matches the compile failure
+    // without naming `adaptive-compiler`.
+    let registry = registry();
+    let base = base_workspace();
+    let document = parse(
+        r#"
+air 0.1;
+plan extend "sales-analysis" {
+    add capability stats.missing as missing
+}
+"#,
+    )
+    .expect("AIR parses");
+
+    let error = compile_plan(&registry, &document, &base).expect_err("the capability is absent");
+
+    assert_eq!(
+        error,
+        PlanCompileError::Lower(PlanLowerError::UnknownCapability {
+            capability: capability("stats.missing"),
+        })
+    );
 }

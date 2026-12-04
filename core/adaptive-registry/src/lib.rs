@@ -26,7 +26,7 @@ mod manifest;
 mod registry;
 mod resolver;
 
-pub use compile::compile_plan;
+pub use compile::{PlanCompileError, PlanLowerError, compile_plan};
 pub use manifest::{
     AdaptationDeclaration, AdaptationLevel, ApiIpcInterface, ApiIpcMode, Contract, ContractClause,
     ImplementationBinding, Interface, Manifest, Port, ProvidedCapability, SideEffect,

@@ -12,7 +12,7 @@
 //! [`CapabilityFacts`]: adaptive_ir::CapabilityFacts
 //! [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
 
-use adaptive_compiler::PlanCompileError;
+pub use adaptive_compiler::{PlanCompileError, PlanLowerError};
 use adaptive_core::AdaptationPlan;
 use adaptive_ir::{Document, WorkspaceDecl};
 
@@ -36,7 +36,9 @@ use crate::resolver::RegistryResolver;
 ///
 /// Returns a [`PlanCompileError`] when `document` is not a plan, when the plan
 /// fails validation against `base`, or when a Capability identity or an alias the
-/// plan names does not resolve.
+/// plan names does not resolve. The error types are re-exported here, so a caller
+/// that holds a [`Registry`] can match the failure without naming
+/// `adaptive-compiler` directly.
 pub fn compile_plan(
     registry: &Registry,
     document: &Document,
@@ -48,13 +50,13 @@ pub fn compile_plan(
 
 #[cfg(test)]
 mod tests {
-    use adaptive_compiler::PlanCompileError;
     use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
     use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, ValidationError, parse};
 
     use super::compile_plan;
     use crate::manifest::{Manifest, ProvidedCapability, SoftwareIdentity};
     use crate::registry::Registry;
+    use crate::{PlanCompileError, PlanLowerError};
 
     fn capability(id: &str) -> AirCapabilityId {
         AirCapabilityId::new(id.split('.').map(str::to_string).collect())
@@ -129,7 +131,7 @@ plan extend "w" {
 
         assert_eq!(
             error,
-            PlanCompileError::Lower(adaptive_compiler::PlanLowerError::UnknownCapability {
+            PlanCompileError::Lower(PlanLowerError::UnknownCapability {
                 capability: capability("stats.correlation"),
             })
         );
