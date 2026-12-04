@@ -202,7 +202,7 @@ impl Lexer<'_> {
             }
             '"' => TokenKind::Str(self.string()?),
             c if c.is_ascii_digit() => self.number(),
-            c if c.is_ascii_alphabetic() || c == '_' => self.identifier(),
+            c if c.is_ascii_alphabetic() => self.identifier(),
             other => {
                 return Err(ParseError::new(
                     format!("unexpected character `{other}`"),
@@ -231,21 +231,26 @@ impl Lexer<'_> {
         TokenKind::Number(self.src[start..self.pos].iter().collect())
     }
 
-    /// Reads an identifier. `-` is allowed inside a word so the single
-    /// hyphenated keyword `re-derive` lexes as one token (RFC 0003 §2).
+    /// Reads an identifier: a leading letter, then letters, digits and
+    /// underscores (RFC 0003 §2). `re-derive` is the only token that contains a
+    /// hyphen, so the lexer reads it as one word.
     fn identifier(&mut self) -> TokenKind {
         let start = self.pos;
         while let Some(c) = self.peek() {
-            let continues = c.is_ascii_alphanumeric()
-                || c == '_'
-                || (c == '-'
-                    && self
-                        .peek_at(1)
-                        .is_some_and(|n| n.is_ascii_alphanumeric() || n == '_'));
-            if !continues {
+            if !(c.is_ascii_alphanumeric() || c == '_') {
                 break;
             }
             self.bump();
+        }
+        let re_derive = self.src[start..self.pos] == ['r', 'e']
+            && self.src.get(self.pos..self.pos + 7)
+                == Some(&['-', 'd', 'e', 'r', 'i', 'v', 'e'][..])
+            && !self
+                .src
+                .get(self.pos + 7)
+                .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_');
+        if re_derive {
+            self.pos += 7;
         }
         TokenKind::Ident(self.src[start..self.pos].iter().collect())
     }
@@ -1237,5 +1242,23 @@ plan extend "w" {
     #[test]
     fn rejects_an_unterminated_string() {
         assert!(parse("air 0.1; workspace \"w\" { capability x as y { a = \"oops } }").is_err());
+    }
+
+    #[test]
+    fn accepts_an_underscore_after_the_first_letter() {
+        parse("air 0.1; workspace \"w\" { capability x as foo_bar }")
+            .expect("an underscore is allowed after the first letter");
+    }
+
+    #[test]
+    fn rejects_an_identifier_that_starts_with_an_underscore() {
+        // RFC 0003 §2: an identifier starts with a letter.
+        assert!(parse("air 0.1; workspace \"w\" { capability x as _foo }").is_err());
+    }
+
+    #[test]
+    fn rejects_a_hyphen_outside_re_derive() {
+        // RFC 0003 §2: `re-derive` is the only hyphenated token.
+        assert!(parse("air 0.1; workspace \"w\" { capability x as foo-bar }").is_err());
     }
 }
