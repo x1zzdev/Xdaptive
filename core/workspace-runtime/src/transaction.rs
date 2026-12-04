@@ -20,12 +20,14 @@
 
 use core::fmt;
 
-use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp, Workspace, WorkspaceVersion};
+use adaptive_core::{
+    AdaptationPlan, CapabilityId, Connection, PlanOp, Port, Workspace, WorkspaceVersion,
+};
 
 /// A reason a plan is not valid against the current composition
 /// ([10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md),
 /// step 3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanError {
     /// The plan binds a Capability that is already bound.
     AlreadyBound {
@@ -42,6 +44,18 @@ pub enum PlanError {
         /// The Capability named on both sides of the replacement.
         capability: CapabilityId,
     },
+    /// The plan adds a connection that is already present.
+    AlreadyConnected {
+        /// The producing port of the duplicate connection.
+        from: Port,
+        /// The consuming port of the duplicate connection.
+        to: Port,
+    },
+    /// The plan adds a panel whose name is already in the composition.
+    DuplicatePanel {
+        /// The panel name that is already present.
+        panel: String,
+    },
 }
 
 impl fmt::Display for PlanError {
@@ -56,6 +70,12 @@ impl fmt::Display for PlanError {
             Self::ReplaceUnchanged { capability } => {
                 write!(f, "Capability {capability:?} cannot replace itself")
             }
+            Self::AlreadyConnected { from, to } => {
+                write!(f, "connection {from:?} -> {to:?} is already present")
+            }
+            Self::DuplicatePanel { panel } => {
+                write!(f, "panel `{panel}` is already in the interface composition")
+            }
         }
     }
 }
@@ -66,40 +86,85 @@ impl std::error::Error for PlanError {}
 /// [10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
 ///
 /// It validates each operation against the composition as it evolves and applies
-/// it to a copy. The input `workspace` is not touched, and the version is left
-/// unchanged: the increment is applied by the commit, not by staging. The
-/// returned candidate is committed by the caller only after it passes its test.
+/// it to a copy. A `connect` adds an edge and an `interface` panel adds a panel,
+/// each rejected fail-closed when it duplicates one already present; a `migrate`
+/// is validated against the composition (both ends bound) but does not change it
+/// ([07-execution-model.md](../../docs/07-execution-model.md)). The input
+/// `workspace` is not touched, and the version is left unchanged: the increment
+/// is applied by the commit, not by staging. The returned candidate is committed
+/// by the caller only after it passes its test.
 ///
 /// # Errors
 ///
 /// Returns a [`PlanError`] when an operation names a Capability that is not bound
-/// (or is already bound) or replaces a Capability with itself.
+/// (or is already bound), replaces a Capability with itself, adds a connection
+/// that is already present, or adds a panel whose name is already in the
+/// composition.
 pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Workspace, PlanError> {
     let mut candidate = workspace.clone();
     for op in plan.ops() {
-        match *op {
+        match op {
             PlanOp::Bind(capability) => {
-                if is_bound(&candidate, capability) {
-                    return Err(PlanError::AlreadyBound { capability });
+                if is_bound(&candidate, *capability) {
+                    return Err(PlanError::AlreadyBound {
+                        capability: *capability,
+                    });
                 }
-                candidate.bind(capability);
+                candidate.bind(*capability);
             }
             PlanOp::Unbind(capability) => {
-                if !unbind(&mut candidate, capability) {
-                    return Err(PlanError::UnknownCapability { capability });
+                if !unbind(&mut candidate, *capability) {
+                    return Err(PlanError::UnknownCapability {
+                        capability: *capability,
+                    });
                 }
             }
             PlanOp::Replace { from, to } => {
                 if from == to {
-                    return Err(PlanError::ReplaceUnchanged { capability: from });
+                    return Err(PlanError::ReplaceUnchanged { capability: *from });
                 }
-                if !replace(&mut candidate, from, to) {
-                    return Err(PlanError::UnknownCapability { capability: from });
+                if !replace(&mut candidate, *from, *to) {
+                    return Err(PlanError::UnknownCapability { capability: *from });
+                }
+            }
+            PlanOp::Connect(connection) => {
+                if is_connected(&candidate, connection) {
+                    return Err(PlanError::AlreadyConnected {
+                        from: connection.from.clone(),
+                        to: connection.to.clone(),
+                    });
+                }
+                candidate.connections.push(connection.clone());
+            }
+            PlanOp::AddPanel(panel) => {
+                if candidate.interface.iter().any(|p| p.name == panel.name) {
+                    return Err(PlanError::DuplicatePanel {
+                        panel: panel.name.clone(),
+                    });
+                }
+                candidate.interface.push(panel.clone());
+            }
+            PlanOp::Migrate(migration) => {
+                // The runtime validates the declared migration against the
+                // composition as it evolves; it does not change the composition.
+                // The state move itself is the state owner's job (`docs/07`).
+                for capability in [migration.from, migration.to] {
+                    if !is_bound(&candidate, capability) {
+                        return Err(PlanError::UnknownCapability { capability });
+                    }
                 }
             }
         }
     }
     Ok(candidate)
+}
+
+/// Whether `connection`'s endpoints are already connected in `workspace`.
+fn is_connected(workspace: &Workspace, connection: &Connection) -> bool {
+    workspace
+        .connections
+        .iter()
+        .any(|existing| existing.from == connection.from && existing.to == connection.to)
 }
 
 /// Whether `capability` is bound in `workspace`.
@@ -147,7 +212,8 @@ pub(crate) fn bumped(version: WorkspaceVersion, delta: WorkspaceVersion) -> Work
 #[cfg(test)]
 mod tests {
     use adaptive_core::{
-        AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
+        AdaptationPlan, CapabilityId, Connection, InterfacePanel, Migration, Passing, PlanOp, Port,
+        TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
     };
 
     use super::{PlanError, stage};
@@ -305,5 +371,115 @@ mod tests {
         .expect("the plan stages");
 
         assert_eq!(staged.capabilities.len(), 1);
+    }
+
+    #[test]
+    fn a_connect_adds_an_edge() {
+        let staged = stage(
+            &workspace(),
+            &plan(vec![PlanOp::Connect(Connection::new(
+                Port::new(CapabilityId::new(10), "rows"),
+                Port::new(CapabilityId::new(20), "input"),
+                Passing::Value,
+            ))]),
+        )
+        .expect("the plan stages");
+
+        assert_eq!(staged.connections.len(), 1);
+        assert_eq!(staged.connections[0].from.name, "rows");
+    }
+
+    #[test]
+    fn a_duplicate_connection_is_rejected() {
+        let connection = Connection::new(
+            Port::new(CapabilityId::new(10), "rows"),
+            Port::new(CapabilityId::new(20), "input"),
+            Passing::Value,
+        );
+        let error = stage(
+            &workspace(),
+            &plan(vec![
+                PlanOp::Connect(connection.clone()),
+                PlanOp::Connect(connection),
+            ]),
+        )
+        .expect_err("the plan is invalid");
+
+        assert_eq!(
+            error,
+            PlanError::AlreadyConnected {
+                from: Port::new(CapabilityId::new(10), "rows"),
+                to: Port::new(CapabilityId::new(20), "input"),
+            }
+        );
+    }
+
+    #[test]
+    fn an_add_panel_adds_a_panel() {
+        let staged = stage(
+            &workspace(),
+            &plan(vec![PlanOp::AddPanel(InterfacePanel::new(
+                "data",
+                vec![CapabilityId::new(10)],
+            ))]),
+        )
+        .expect("the plan stages");
+
+        assert_eq!(staged.interface.len(), 1);
+        assert_eq!(staged.interface[0].name, "data");
+    }
+
+    #[test]
+    fn a_duplicate_panel_name_is_rejected() {
+        let error = stage(
+            &workspace(),
+            &plan(vec![
+                PlanOp::AddPanel(InterfacePanel::new("data", vec![CapabilityId::new(10)])),
+                PlanOp::AddPanel(InterfacePanel::new("data", vec![CapabilityId::new(20)])),
+            ]),
+        )
+        .expect_err("the plan is invalid");
+
+        assert_eq!(
+            error,
+            PlanError::DuplicatePanel {
+                panel: "data".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn a_migration_does_not_change_the_composition() {
+        let staged = stage(
+            &workspace(),
+            &plan(vec![PlanOp::Migrate(Migration::new(
+                CapabilityId::new(10),
+                CapabilityId::new(10),
+                true,
+            ))]),
+        )
+        .expect("the plan stages");
+
+        assert_eq!(staged, workspace());
+    }
+
+    #[test]
+    fn a_migration_naming_an_unbound_capability_is_rejected() {
+        let error = stage(
+            &workspace(),
+            &plan(vec![PlanOp::Migrate(Migration::new(
+                CapabilityId::new(10),
+                CapabilityId::new(99),
+                false,
+            ))]),
+        )
+        .expect_err("the plan is invalid");
+
+        assert_eq!(
+            error,
+            PlanError::UnknownCapability {
+                capability: CapabilityId::new(99),
+            }
+        );
     }
 }

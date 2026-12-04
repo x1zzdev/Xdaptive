@@ -94,6 +94,107 @@ pub struct CapabilityBinding {
     pub enabled: bool,
 }
 
+/// How a [`Connection`] carries data across an edge
+/// (`docs/05-adaptive-ir.md`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Passing {
+    /// Small data, passed by value. The default when the mode is omitted.
+    #[default]
+    Value,
+    /// Shared data, passed by reference.
+    Reference,
+    /// Large data, streamed.
+    Streaming,
+}
+
+/// One endpoint of a resolved [`Connection`]: a Capability and a port name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Port {
+    /// The Capability the port belongs to.
+    pub capability: CapabilityId,
+    /// The port name within the Capability.
+    pub name: String,
+}
+
+impl Port {
+    /// Creates a port from its Capability and name.
+    #[must_use]
+    pub fn new(capability: CapabilityId, name: impl Into<String>) -> Self {
+        Self {
+            capability,
+            name: name.into(),
+        }
+    }
+}
+
+/// A resolved data-flow edge from one Capability's output to another's input
+/// (`docs/05-adaptive-ir.md`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Connection {
+    /// The producing port.
+    pub from: Port,
+    /// The consuming port.
+    pub to: Port,
+    /// How data crosses the edge.
+    pub passing: Passing,
+}
+
+impl Connection {
+    /// Creates a connection with the given endpoints and passing mode.
+    #[must_use]
+    pub fn new(from: Port, to: Port, passing: Passing) -> Self {
+        Self { from, to, passing }
+    }
+}
+
+/// A resolved interface-composition panel: a named surface and the Capabilities
+/// it shows (`docs/03-workspace.md`, RFC 0007).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InterfacePanel {
+    /// The panel name.
+    pub name: String,
+    /// The Capabilities the panel shows.
+    pub capabilities: Vec<CapabilityId>,
+}
+
+impl InterfacePanel {
+    /// Creates a panel from its name and the Capabilities it shows.
+    #[must_use]
+    pub fn new(name: impl Into<String>, capabilities: Vec<CapabilityId>) -> Self {
+        Self {
+            name: name.into(),
+            capabilities,
+        }
+    }
+}
+
+/// A resolved state-migration declaration (`docs/07-execution-model.md`).
+///
+/// It names the Capability the state crosses from and to, and whether the state
+/// is moved or re-derived. The runtime validates it; the state move itself is
+/// the state owner's job (`docs/10-adaptation-transactions.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Migration {
+    /// The Capability the state migrates from.
+    pub from: CapabilityId,
+    /// The Capability the state migrates to.
+    pub to: CapabilityId,
+    /// Whether the state is re-derived instead of moved.
+    pub re_derive: bool,
+}
+
+impl Migration {
+    /// Creates a migration between two Capabilities.
+    #[must_use]
+    pub fn new(from: CapabilityId, to: CapabilityId, re_derive: bool) -> Self {
+        Self {
+            from,
+            to,
+            re_derive,
+        }
+    }
+}
+
 /// A persistent, integrated execution environment for one task.
 ///
 /// This is the identity and composition of a Workspace. The workflow,
@@ -109,6 +210,10 @@ pub struct Workspace {
     pub version: WorkspaceVersion,
     /// The Capabilities bound to the Workspace.
     pub capabilities: Vec<CapabilityBinding>,
+    /// The resolved data-flow connections between Capabilities.
+    pub connections: Vec<Connection>,
+    /// The resolved interface composition: the panels and what they show.
+    pub interface: Vec<InterfacePanel>,
 }
 
 impl Workspace {
@@ -120,6 +225,8 @@ impl Workspace {
             goal,
             version: WorkspaceVersion::default(),
             capabilities: Vec::new(),
+            connections: Vec::new(),
+            interface: Vec::new(),
         }
     }
 
@@ -143,7 +250,7 @@ impl Workspace {
 /// and dotted identities to them is the Registry's job
 /// (`docs/04-capability-model.md`, #75); the compiler performs that lowering
 /// before the plan reaches the runtime (`docs/06-adaptive-compiler.md`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlanOp {
     /// Add a Capability to the composition.
     Bind(CapabilityId),
@@ -156,6 +263,15 @@ pub enum PlanOp {
         /// The Capability that takes its place.
         to: CapabilityId,
     },
+    /// Add a resolved data-flow connection.
+    Connect(Connection),
+    /// Add a resolved panel to the interface composition.
+    AddPanel(InterfacePanel),
+    /// Declare a resolved state migration across the change.
+    ///
+    /// The runtime validates the declaration against the composition; the state
+    /// move itself is performed by the state owner (`docs/07-execution-model.md`).
+    Migrate(Migration),
 }
 
 /// The composition changes a change applies
@@ -186,7 +302,8 @@ impl AdaptationPlan {
 #[cfg(test)]
 mod tests {
     use super::{
-        AdaptationPlan, CapabilityBinding, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId,
+        AdaptationPlan, CapabilityBinding, CapabilityId, Connection, InterfacePanel, Migration,
+        Passing, PlanOp, Port, TaskGoal, Workspace, WorkspaceId,
     };
 
     #[test]
@@ -238,5 +355,34 @@ mod tests {
         let plan = AdaptationPlan::new(ops.clone());
 
         assert_eq!(plan.ops(), ops.as_slice());
+    }
+
+    #[test]
+    fn a_new_workspace_has_no_connections_or_interface() {
+        let workspace = Workspace::new(WorkspaceId::new(1), TaskGoal::new("analyse sales"));
+
+        assert!(workspace.connections.is_empty());
+        assert!(workspace.interface.is_empty());
+    }
+
+    #[test]
+    fn a_connection_panel_and_migration_carry_resolved_capabilities() {
+        let connection = Connection::new(
+            Port::new(CapabilityId::new(1), "rows"),
+            Port::new(CapabilityId::new(2), "input"),
+            Passing::Value,
+        );
+        assert_eq!(connection.from.capability, CapabilityId::new(1));
+        assert_eq!(connection.to.name, "input");
+        assert_eq!(connection.passing, Passing::Value);
+
+        let panel = InterfacePanel::new("data", vec![CapabilityId::new(2)]);
+        assert_eq!(panel.name, "data");
+        assert_eq!(panel.capabilities, vec![CapabilityId::new(2)]);
+
+        let migration = Migration::new(CapabilityId::new(1), CapabilityId::new(2), true);
+        assert_eq!(migration.from, CapabilityId::new(1));
+        assert_eq!(migration.to, CapabilityId::new(2));
+        assert!(migration.re_derive);
     }
 }
