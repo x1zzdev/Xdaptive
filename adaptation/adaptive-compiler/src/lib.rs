@@ -10,7 +10,10 @@
 //!
 //! The compiler also lowers a `plan extend` to the runtime's resolved
 //! composition-change plan ([`lower_plan`]), resolving Capability identities and
-//! aliases through the [`PlanResolver`] seam the Registry fills (#75).
+//! aliases through the [`PlanResolver`] seam the Registry fills (#75). The
+//! pipeline entry point [`compile_plan`] validates the plan document against the
+//! base Workspace it extends before lowering it, so the plan's aliases resolve
+//! fail-closed against the base ([`docs/05-adaptive-ir.md`]).
 //!
 //! The comparison is expressed with the existing instruction set — no instruction
 //! is added for Stage 0 — and the compiler verifies every module it emits before
@@ -31,7 +34,7 @@ use adaptive_vm::{
     verify,
 };
 
-pub use plan::{PlanLowerError, PlanResolver, lower_plan};
+pub use plan::{PlanCompileError, PlanLowerError, PlanResolver, compile_plan, lower_plan};
 
 /// A reason a gate could not be lowered to a bytecode module.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -19,7 +19,10 @@
 use core::fmt;
 
 use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
-use adaptive_ir::{CapabilityId as AirCapabilityId, PlanDecl, PlanItem};
+use adaptive_ir::{
+    CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, Document, PlanDecl, PlanItem,
+    ValidationError, WorkspaceDecl, validate_plan_with_base,
+};
 
 /// The seam a Registry fills for plan lowering.
 ///
@@ -117,14 +120,100 @@ pub fn lower_plan(
     Ok(AdaptationPlan::new(ops))
 }
 
+/// A reason an AIR plan document could not be compiled to an
+/// [`AdaptationPlan`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanCompileError {
+    /// The document is not a plan, so there is no composition change to lower.
+    NotAPlan,
+    /// The plan document failed validation against the base it extends; nothing
+    /// was lowered.
+    Validation(Vec<ValidationError>),
+    /// The plan passed validation but a name could not be resolved.
+    Lower(PlanLowerError),
+}
+
+impl fmt::Display for PlanCompileError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAPlan => f.write_str("the document is not a plan"),
+            Self::Validation(errors) => {
+                write!(f, "the plan failed validation: {errors:?}")
+            }
+            Self::Lower(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for PlanCompileError {}
+
+/// Compiles an AIR plan document against the base Workspace it extends.
+///
+/// This is the pipeline entry point a caller uses to turn an AIR `plan` into the
+/// runtime's composition-change plan. It runs the whole-plan validation of
+/// [`validate_plan_with_base`] — the document's schema, aliases and interface
+/// composition together with the base-workspace alias resolution of
+/// [`validate_plan_against_base`](adaptive_ir::validate_plan_against_base) — and
+/// lowers the plan only when it passes, as `docs/05-adaptive-ir.md` fixes ("Only
+/// after all five does the compiler lower AIR"). A validation failure is returned
+/// as [`PlanCompileError::Validation`] without lowering, so a caller never gets a
+/// plan lowered from a document the validator rejected.
+///
+/// # Errors
+///
+/// Returns [`PlanCompileError::NotAPlan`] when `document` is not a plan, when the
+/// plan fails validation, or when the resolver cannot resolve a Capability
+/// identity or an alias the plan names.
+pub fn compile_plan(
+    document: &Document,
+    base: &WorkspaceDecl,
+    facts: &impl CapabilityFacts,
+    resolver: &impl PlanResolver,
+) -> Result<AdaptationPlan, PlanCompileError> {
+    let Declaration::Plan(plan) = &document.declaration else {
+        return Err(PlanCompileError::NotAPlan);
+    };
+    let errors = validate_plan_with_base(document, base, facts);
+    if !errors.is_empty() {
+        return Err(PlanCompileError::Validation(errors));
+    }
+    lower_plan(plan, resolver).map_err(PlanCompileError::Lower)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
 
     use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
-    use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, PlanDecl, parse};
+    use adaptive_ir::{
+        CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, Document, PlanDecl,
+        ValidationError, WorkspaceDecl, parse,
+    };
 
-    use super::{PlanLowerError, PlanResolver, lower_plan};
+    use super::{PlanCompileError, PlanLowerError, PlanResolver, compile_plan, lower_plan};
+
+    /// A `CapabilityFacts` stub that declares no UI extension points.
+    #[derive(Default)]
+    struct NoFacts;
+
+    impl CapabilityFacts for NoFacts {
+        fn declares_panel(&self, _capability: &AirCapabilityId, _panel: &str) -> Option<bool> {
+            None
+        }
+    }
+
+    /// Parses an AIR document.
+    fn document(source: &str) -> Document {
+        parse(source).expect("AIR parses")
+    }
+
+    /// Parses the base Workspace a plan extends.
+    fn base(source: &str) -> WorkspaceDecl {
+        let Declaration::Workspace(workspace) = document(source).declaration else {
+            panic!("expected a workspace");
+        };
+        workspace
+    }
 
     /// A resolver backed by two fixed maps, standing in for the Registry (#75).
     #[derive(Default)]
@@ -279,5 +368,101 @@ plan extend "w" {
                 alias: "reader".to_string(),
             }
         );
+    }
+
+    #[test]
+    fn compile_plan_validates_against_the_base_and_lowers() {
+        let registry =
+            Registry::with_capabilities(&[("csv.fast_reader", 4)]).with_alias("reader", 1);
+        let base = base(
+            r#"
+air 0.1;
+workspace "w" {
+    capability csv.reader as reader
+}
+"#,
+        );
+        let document = document(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
+}
+"#,
+        );
+
+        let lowered =
+            compile_plan(&document, &base, &NoFacts, &registry).expect("the plan compiles");
+
+        assert_eq!(
+            lowered,
+            AdaptationPlan::new(vec![PlanOp::Replace {
+                from: CapabilityId::new(1),
+                to: CapabilityId::new(4),
+            }])
+        );
+    }
+
+    #[test]
+    fn compile_plan_rejects_an_alias_the_base_does_not_bind() {
+        // The base does not bind `reader`, so validation fails before lowering;
+        // the resolver would also reject it, but the validation error wins.
+        let registry =
+            Registry::with_capabilities(&[("csv.fast_reader", 4)]).with_alias("reader", 1);
+        let base = base(
+            r#"
+air 0.1;
+workspace "w" {
+    capability csv.reader as other
+}
+"#,
+        );
+        let document = document(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
+}
+"#,
+        );
+
+        let error = compile_plan(&document, &base, &NoFacts, &registry)
+            .expect_err("the base does not bind the alias");
+
+        assert_eq!(
+            error,
+            PlanCompileError::Validation(vec![ValidationError::UnknownAlias {
+                alias: "reader".to_string(),
+            }])
+        );
+    }
+
+    #[test]
+    fn compile_plan_rejects_a_document_that_is_not_a_plan() {
+        let registry = Registry::default();
+        let base = base(
+            r#"
+air 0.1;
+workspace "w" {
+    capability csv.reader as reader
+}
+"#,
+        );
+
+        let error = compile_plan(&base_document(), &base, &NoFacts, &registry)
+            .expect_err("a workspace is not a plan");
+
+        assert_eq!(error, PlanCompileError::NotAPlan);
+    }
+
+    fn base_document() -> Document {
+        document(
+            r#"
+air 0.1;
+workspace "w" {
+    capability csv.reader as reader
+}
+"#,
+        )
     }
 }
