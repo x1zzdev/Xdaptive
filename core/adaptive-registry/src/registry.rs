@@ -75,7 +75,11 @@ impl Registry {
     ///
     /// A software ID's current Manifest is the most recently registered one; an
     /// update supersedes the previous Manifest. A Capability ID provided by more
-    /// than one current Manifest is indexed once.
+    /// than one current Manifest is indexed once. A Capability ID no current
+    /// Manifest provides is removed from resolution and its handle is **retired,
+    /// never reused** (`docs/04-capability-model.md`): the mapping is dropped and,
+    /// because `next_handle` only grows, a later re-introduction takes a fresh
+    /// handle.
     fn refresh_provided(&mut self) {
         let mut current: HashMap<&str, &Manifest> = HashMap::new();
         for manifest in &self.manifests {
@@ -86,6 +90,15 @@ impl Registry {
             for provided in &manifest.capabilities {
                 self.provided.insert(provided.id.to_string());
             }
+        }
+        let dropped: Vec<String> = self
+            .handles
+            .keys()
+            .filter(|key| !self.provided.contains(*key))
+            .cloned()
+            .collect();
+        for key in &dropped {
+            self.handles.remove(key);
         }
     }
 
@@ -348,6 +361,23 @@ mod tests {
         assert_eq!(
             registry.resolve_capability(&capability("csv.fast_reader")),
             Some(CapabilityId::new(3))
+        );
+    }
+
+    #[test]
+    fn a_reintroduced_capability_takes_a_fresh_handle() {
+        let mut registry = Registry::new();
+        registry.register(manifest("csv", &["csv.reader"]));
+        registry.register(manifest("stats", &["stats.mean"]));
+        // The update drops csv.reader (handle 1) and introduces csv.fast_reader.
+        registry.register(manifest("csv", &["csv.fast_reader"]));
+        assert_eq!(registry.resolve_capability(&capability("csv.reader")), None);
+
+        // Re-introducing csv.reader must not reuse the retired handle 1.
+        registry.register(manifest("csv", &["csv.reader"]));
+        assert_eq!(
+            registry.resolve_capability(&capability("csv.reader")),
+            Some(CapabilityId::new(4))
         );
     }
 
