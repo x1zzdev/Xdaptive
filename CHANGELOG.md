@@ -86,3 +86,8 @@ and the workspace skeleton.
   only when it passes, so the compiler's validate-then-lower step has a production
   caller and a rejected plan is never lowered (`docs/06-adaptive-compiler.md`,
   `docs/05-adaptive-ir.md`, #99).
+- Stage 0 combined Registry plan compilation: `adaptive-registry` adds
+  `compile_plan`, which composes the Registry's `CapabilityFacts` and its
+  `RegistryResolver` over the base Workspace with the compiler's validate-then-lower
+  pipeline, so a caller holding a Registry and the base Workspace compiles a plan in
+  one call (`docs/06-adaptive-compiler.md`, `docs/04-capability-model.md`, #99).
