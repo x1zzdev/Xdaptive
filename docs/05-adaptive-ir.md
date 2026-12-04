@@ -235,8 +235,9 @@ deliberately avoids designing a large DSL up front.
 The initial constructs are:
 
 - **workspace declaration** — a task environment with a goal
-- **capability declaration** — bind a Capability, enable or disable it (a scalar
-  setting), configure it
+- **capability declaration** — bind a Capability and configure it; enabling or
+  disabling it is an ordinary scalar setting (`enabled = true;`), not a distinct
+  construct. The activation behaviour itself is not implemented at Stage 0.
 - **data-flow connection** — connect one Capability's output to another's input
 - **workflow connection** — ordering (implied by data flow) and a **gate**, a
   typed condition on a Capability
@@ -362,7 +363,10 @@ plan extend "sales-analysis" {
 A plan is lowered by the compiler into the runtime's composition-change plan
 ([06-adaptive-compiler.md](06-adaptive-compiler.md)); resolving the aliases and
 dotted identities it names to registered Capability ids is the Registry's job
-([04-capability-model.md](04-capability-model.md)).
+([04-capability-model.md](04-capability-model.md)). A `migrate` declaration is
+**not lowered at Stage 0**: the state-migration protocol is not implemented, so
+the compiler rejects a plan that declares one rather than silently dropping it
+([06-adaptive-compiler.md](06-adaptive-compiler.md), [07-execution-model.md](07-execution-model.md)).
 
 ## Validation before execution
 
