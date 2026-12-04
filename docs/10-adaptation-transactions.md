@@ -77,7 +77,9 @@ changes to apply, expressed over the Workspace's Capability ids. The runtime:
 2. **validates** the plan against the current composition (step 3);
 3. **stages** it against a candidate copy (step 4);
 4. **tests** the candidate (step 5), handing it the validated `migrate`
-   declarations;
+   declarations and reading back the **three-step state policy's outcome**
+   (`Migrated`, `ReDerived` or `Rejected`), so the runtime commits only when the
+   state was preserved and rolls back on `Rejected`;
 5. **commits** by swapping the whole Workspace in one step, or **rolls back** by
    discarding the candidate.
 
@@ -110,7 +112,11 @@ candidate, and its **to** end is the post-change Capability, so it MUST be bound
 the candidate. The migration does not itself change the composition and is not
 executed by the runtime — it is the declared instruction the state owner follows
 inside the test step, which the runtime hands the validated `migrate`
-declarations ([07-execution-model.md](07-execution-model.md)). The
+declarations ([07-execution-model.md](07-execution-model.md)). The test step
+returns the three-step policy's outcome — `Migrated`, `ReDerived` or
+`Rejected` — and the runtime commits on a preserved state and rolls back on
+`Rejected`, so the state-preservation decision is the runtime's, not the
+caller's. The
 Workspace therefore holds the resolved **connections** and **interface
 composition** alongside its Capability bindings
 ([03-workspace.md](03-workspace.md)).

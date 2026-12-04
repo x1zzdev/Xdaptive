@@ -185,7 +185,9 @@ a Capability swap as a transaction whose test carries the state across the chang
 commits. The swap plan carries a `migrate` declaration naming the state's source
 and target and the policy (`re_derive`); the runtime validates it and hands it to
 the test step, which follows the **validated** instruction rather than reading the
-plan back out ([07-execution-model.md](07-execution-model.md)). It fixes success
+plan back out ([07-execution-model.md](07-execution-model.md)). The test step
+returns the three-step policy's outcome (`Migrated`, `ReDerived` or `Rejected`),
+so the runtime owns the commit-or-reject decision. It fixes success
 criterion 3 (both layers pass and the change commits) and success criterion 5 (a
 change whose state cannot be preserved is rejected and rolled back, leaving the
 Workspace at its previous version and composition).

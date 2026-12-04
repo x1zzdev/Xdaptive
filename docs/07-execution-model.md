@@ -103,12 +103,16 @@ first step that applies is used ([16-open-questions.md](16-open-questions.md),
 `migrate` declaration is now lowered into the resolved plan and **validated** by
 the runtime against the composition it changes — both ends MUST be bound — so a
 migration the change cannot honour is rejected rather than dropped. The runtime
-does not yet move the state: `adapt` applies the composition change and takes an
-opaque test closure
-([10-adaptation-transactions.md](10-adaptation-transactions.md)); the
-migration/re-derivation step and the per-engine checkpoint are not implemented,
-so the caller performs the state transfer inside that closure, which the runtime
-hands the plan's validated `migrate` declarations as its instruction.
+does not yet move the state: `adapt` applies the composition change and takes a
+test closure
+([10-adaptation-transactions.md](10-adaptation-transactions.md)) that returns
+the **three-step policy's outcome** — `Migrated` (step 1), `ReDerived` (step 2)
+or `Rejected` (step 3). The runtime commits only when the state was preserved
+and rolls back on `Rejected`, so it owns the commit-or-reject decision; a change
+that carries no state trivially satisfies step 1. The caller still performs the
+state transfer inside that closure, which the runtime hands the plan's validated
+`migrate` declarations as its instruction, and the per-engine checkpoint is not
+implemented.
 
 The policy deliberately does not force one state model on every Capability: a
 file system and an AI inference engine hold state of a completely different

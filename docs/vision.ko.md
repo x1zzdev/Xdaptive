@@ -2046,3 +2046,21 @@ alias만 검사하므로, plan 패널이 base alias를 base가 선언하지 않�
   그대로다. 런타임은 여전히 상태를 옮기지 않는다.
 
 권위 문서는 `docs/07-execution-model.md`·`docs/10-adaptation-transactions.md`.
+
+# 부록 T. 2026-12-04 상태 이전 seam을 3단계 결과 인터페이스로 승격 (#74)
+
+부록 S에서 런타임은 검증된 `migrate` 선언을 test 단계로 넘겼지만, test 클로저는
+여전히 `bool`을 돌려줘 상태를 "어떻게" 보존했는지를 표현하지 못했다. 런타임은
+성공·실패만 알 뿐 이전(migrate)과 재도출(re-derive)을 구분하지 못했고, 그래서
+상태 생명주기를 소유하지 못했다.
+
+- **seam.** test 단계는 이제 3단계 정책의 결과를 돌려준다:
+  `StatePreservation::Migrated`(1단계), `ReDerived`(2단계), `Rejected`(3단계).
+  상태가 없는 변경은 1단계를 자명하게 만족한다.
+- **소유권.** 런타임은 `Migrated`·`ReDerived`일 때만 커밋하고 `Rejected`면
+  롤백한다. `adapt`는 커밋된 `AdaptOutcome`(버전 + 보존 단계)을 돌려주므로
+  커밋·거부 결정과 보존 방식의 기록이 런타임 소유가 된다.
+- **범위 불변.** 상태 이동 자체는 여전히 상태 소유자가 클로저 안에서 수행한다.
+  런타임은 상태를 옮기지 않는다.
+
+권위 문서는 `docs/07-execution-model.md`·`docs/10-adaptation-transactions.md`.
