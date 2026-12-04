@@ -216,6 +216,13 @@ guessing it. The lowered plan carries the composition changes only; the Workspac
 version increment is applied by the runtime at commit
 ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
+Validation comes **before** lowering ([05-adaptive-ir.md](05-adaptive-ir.md)):
+the compiler validates the plan document against the base Workspace it extends
+(schema, aliases and interface composition) and lowers only a plan that passes, so
+an unresolved alias is a validation error, never a lowered guess. The compiler
+exposes this as **one pipeline step** — validate-then-lower — rather than leaving a
+caller to run the two halves in the right order.
+
 ## Implementation languages
 
 The compiler does not privilege one implementation language
