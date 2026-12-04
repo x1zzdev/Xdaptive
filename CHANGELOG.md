@@ -63,3 +63,7 @@ and the workspace skeleton.
   Manifests, so a Capability a panel places MUST declare a `panel` extension point
   with the panel's name (`docs/05-adaptive-ir.md`, `docs/04-capability-model.md`,
   #99).
+- Stage 0 plan interface-composition check: `adaptive-ir` extends the same check
+  to a plan's `interface` composition, resolving the aliases the plan `add`s or
+  `replace`s itself and leaving a base-workspace alias to the base, because a plan
+  document does not carry its base (`docs/05-adaptive-ir.md`, #99).
