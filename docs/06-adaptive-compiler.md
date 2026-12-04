@@ -10,21 +10,36 @@ efficient.
 
 ## Pipeline
 
-The pipeline, in order:
+The pipeline, in order. Each step is marked with its Stage 0 reference
+implementation status; an unmarked target step is architecture, not a current
+guarantee.
 
-1. **AIR Parser** — produce an AST from an AIR document.
+1. **AIR Parser** — produce an AST from an AIR document. `[Stage 0: implemented]`
 2. **AST construction** — a structured tree of the composition and change.
+   `[Stage 0: implemented]`
 3. **Static type checking** — every connection type-compatible
-   ([04-capability-model.md](04-capability-model.md)).
+   ([04-capability-model.md](04-capability-model.md)). `[partially implemented]`:
+   only a panel's UI extension-point match is checked; connection type
+   compatibility is not.
 4. **Semantic analysis** — bind names, resolve Capabilities, reject
-   contradictions.
+   contradictions. `[partially implemented]`: alias resolution and the panel match
+   run at validation; Capability-ID resolution runs at lowering.
 5. **Typed IR** — a checked representation with types attached.
+   `[not implemented]`
 6. **Dependency analysis** — the Capability dependency graph.
+   `[not implemented]`
 7. **Data-flow analysis** — where data is produced, transformed and consumed.
+   `[not implemented]`
 8. **Execution-plan optimisation** — order, fuse, and eliminate redundant work.
+   `[not implemented]`
 9. **Incremental compilation** — recompile only what a change touched.
+   `[not implemented]`
 10. **Code and module generation** — emit the execution modules.
+    `[partially implemented]`: gate lowering and plan lowering are implemented;
+    the native backend and full module generation are not.
 11. **Hand-off** — deliver a verified execution plan to the runtime.
+    `[partially implemented]`: a resolved `AdaptationPlan` reaches the runtime; a
+    full execution plan does not.
 
 ## Native or bytecode
 
