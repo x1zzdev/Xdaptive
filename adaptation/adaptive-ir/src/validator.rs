@@ -12,14 +12,33 @@ use core::fmt;
 use std::collections::HashSet;
 
 use crate::ast::{
-    BodyItem, CapabilityDecl, Declaration, Document, InterfaceDecl, PlanDecl, PlanItem,
-    SchemaVersion, WorkspaceDecl, WorkspaceItem,
+    BodyItem, CapabilityDecl, CapabilityId, Declaration, Document, InterfaceDecl, PlanDecl,
+    PlanItem, SchemaVersion, WorkspaceDecl, WorkspaceItem,
 };
 
 /// The major schema version the Stage 0 compiler accepts.
 const SUPPORTED_MAJOR: u32 = 0;
 /// The newest minor schema version the Stage 0 compiler accepts.
 const SUPPORTED_MINOR: u32 = 1;
+
+/// The registry-backed Capability facts the interface-composition check reads.
+///
+/// AIR's interface composition names the panels and binds Capabilities to them
+/// ([`docs/05-adaptive-ir.md`]); a Capability declares the UI surfaces it can fill
+/// as extension points in its Manifest ([`docs/04-capability-model.md`], #99). The
+/// validator matches the two through this seam, so it never depends on a Registry
+/// implementation — the same shape as the compiler's `PlanResolver` seam.
+///
+/// [`docs/04-capability-model.md`]: ../../../docs/04-capability-model.md
+/// [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
+pub trait CapabilityFacts {
+    /// Whether `capability` declares a **panel** UI extension point named
+    /// `panel`, or `None` when no current Manifest provides `capability`.
+    ///
+    /// AIR's Stage 0 interface composition places panels only (RFC 0003 §3), so
+    /// the match requires a `panel`-kind extension point, never a `control`.
+    fn declares_panel(&self, capability: &CapabilityId, panel: &str) -> Option<bool>;
+}
 
 /// A problem found while validating an AIR document.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,6 +63,14 @@ pub enum ValidationError {
         /// The alias that is not declared.
         alias: String,
     },
+    /// A panel places a Capability that does not declare a matching UI extension
+    /// point (RFC 0004 §2, #99).
+    MissingUiExtensionPoint {
+        /// The alias the panel places.
+        alias: String,
+        /// The panel name the Capability does not declare.
+        panel: String,
+    },
 }
 
 impl fmt::Display for ValidationError {
@@ -61,6 +88,12 @@ impl fmt::Display for ValidationError {
             Self::UnknownAlias { alias } => {
                 write!(f, "alias `{alias}` is not declared")
             }
+            Self::MissingUiExtensionPoint { alias, panel } => {
+                write!(
+                    f,
+                    "Capability `{alias}` does not declare a `panel` UI extension point named `{panel}`"
+                )
+            }
         }
     }
 }
@@ -77,6 +110,21 @@ pub fn validate(document: &Document) -> Vec<ValidationError> {
     match &document.declaration {
         Declaration::Workspace(workspace) => validate_workspace(workspace, &mut errors),
         Declaration::Plan(plan) => validate_plan(plan, &mut errors),
+    }
+    errors
+}
+
+/// Validates a parsed AIR document against the registry-backed facts, returning
+/// every problem found.
+///
+/// This runs every check [`validate`] runs, then the interface-composition check
+/// that needs a Capability's declared UI extension points (#99). An empty result
+/// means the document passed every check implemented at Stage 0.
+#[must_use]
+pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<ValidationError> {
+    let mut errors = validate(document);
+    if let Declaration::Workspace(workspace) = &document.declaration {
+        check_interface_composition(workspace, facts, &mut errors);
     }
     errors
 }
@@ -158,6 +206,41 @@ fn check_interface(interface: &InterfaceDecl, aliases: &[&str], errors: &mut Vec
     }
 }
 
+/// Checks that each panel's Capabilities declare a matching UI extension point
+/// (RFC 0004 §2, #99).
+///
+/// A Capability a panel places MUST declare a `panel`-kind UI extension point
+/// with the panel's name. An alias the workspace does not declare is left to
+/// [`check_interface`]; a Capability the facts source does not know is left to the
+/// registry-backed dependency check.
+fn check_interface_composition(
+    workspace: &WorkspaceDecl,
+    facts: &impl CapabilityFacts,
+    errors: &mut Vec<ValidationError>,
+) {
+    for item in &workspace.items {
+        let WorkspaceItem::Interface(interface) = item else {
+            continue;
+        };
+        for panel in &interface.panels {
+            for alias in &panel.capabilities {
+                let Some(declaration) = workspace
+                    .capabilities()
+                    .find(|capability| &capability.alias == alias)
+                else {
+                    continue;
+                };
+                if facts.declares_panel(&declaration.capability, &panel.name) == Some(false) {
+                    errors.push(ValidationError::MissingUiExtensionPoint {
+                        alias: alias.clone(),
+                        panel: panel.name.clone(),
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// Reports every alias that appears more than once.
 fn report_duplicates(aliases: &[&str], errors: &mut Vec<ValidationError>) {
     let mut seen = HashSet::new();
@@ -181,8 +264,35 @@ fn check_alias(alias: &str, aliases: &[&str], errors: &mut Vec<ValidationError>)
 
 #[cfg(test)]
 mod tests {
-    use super::{ValidationError, validate};
+    use std::collections::HashMap;
+
+    use super::{CapabilityFacts, ValidationError, validate, validate_with};
+    use crate::ast::CapabilityId;
     use crate::parse;
+
+    /// A facts source backed by the `panel` extension points each Capability ID
+    /// declares; an absent ID stands for an unregistered Capability.
+    #[derive(Default)]
+    struct StubFacts {
+        panels: HashMap<String, Vec<String>>,
+    }
+
+    impl StubFacts {
+        fn with_panel(mut self, capability: &str, panel: &str) -> Self {
+            self.panels
+                .entry(capability.to_string())
+                .or_default()
+                .push(panel.to_string());
+            self
+        }
+    }
+
+    impl CapabilityFacts for StubFacts {
+        fn declares_panel(&self, capability: &CapabilityId, panel: &str) -> Option<bool> {
+            let points = self.panels.get(&capability.to_string())?;
+            Some(points.iter().any(|point| point == panel))
+        }
+    }
 
     #[test]
     fn a_consistent_workspace_has_no_errors() {
@@ -254,5 +364,82 @@ workspace "w" {
             validate(&newer_minor),
             vec![ValidationError::UnsupportedSchemaMinor { found: 2 }]
         );
+    }
+
+    #[test]
+    fn a_panel_matching_a_declared_extension_point_has_no_errors() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        let facts = StubFacts::default().with_panel("data.viewer", "data");
+
+        assert!(validate_with(&document, &facts).is_empty());
+    }
+
+    #[test]
+    fn a_panel_without_a_matching_extension_point_is_reported() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // The Capability declares a different panel name, so the placement does
+        // not match.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_with(&document, &facts),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "viewer".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn an_unregistered_capability_is_left_to_the_dependency_check() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // The facts source knows no Capability, so the composition check stays
+        // silent; an unregistered Capability is the dependency check's concern.
+        let facts = StubFacts::default();
+
+        assert!(validate_with(&document, &facts).is_empty());
+    }
+
+    #[test]
+    fn validate_without_facts_ignores_the_composition_match() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+
+        assert!(validate(&document).is_empty());
     }
 }

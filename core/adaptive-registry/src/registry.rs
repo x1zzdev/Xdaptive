@@ -8,9 +8,10 @@
 use std::collections::{HashMap, HashSet};
 
 use adaptive_core::CapabilityId;
+use adaptive_ir::CapabilityFacts;
 use adaptive_ir::CapabilityId as AirCapabilityId;
 
-use crate::manifest::Manifest;
+use crate::manifest::{Manifest, ProvidedCapability, UiExtensionKind};
 
 /// The authority that resolves a Capability ID to a handle.
 ///
@@ -109,6 +110,33 @@ impl Registry {
         &self.manifests
     }
 
+    /// The provided Capability a current Manifest declares for a Capability ID.
+    ///
+    /// A software ID's current Manifest is the last one registered for it, so a
+    /// Capability ID a Manifest update drops is not declared. A Capability ID
+    /// provided by more than one current Manifest resolves to the first that
+    /// provides it, matching handle assignment (first appearance).
+    #[must_use]
+    pub fn provided_capability(&self, capability: &AirCapabilityId) -> Option<&ProvidedCapability> {
+        let key = capability.to_string();
+        let mut current: HashMap<&str, usize> = HashMap::new();
+        for (index, manifest) in self.manifests.iter().enumerate() {
+            current.insert(manifest.identity.id.as_str(), index);
+        }
+        self.manifests
+            .iter()
+            .enumerate()
+            .find_map(|(index, manifest)| {
+                if current.get(manifest.identity.id.as_str()) != Some(&index) {
+                    return None;
+                }
+                manifest
+                    .capabilities
+                    .iter()
+                    .find(|provided| provided.id.to_string() == key)
+            })
+    }
+
     /// The number of distinct Capability IDs the current Manifests provide.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -122,13 +150,28 @@ impl Registry {
     }
 }
 
+impl CapabilityFacts for Registry {
+    fn declares_panel(&self, capability: &AirCapabilityId, panel: &str) -> Option<bool> {
+        let provided = self.provided_capability(capability)?;
+        Some(
+            provided
+                .ui_extension_points
+                .iter()
+                .any(|point| point.name == panel && point.kind == UiExtensionKind::Panel),
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use adaptive_core::CapabilityId;
     use adaptive_ir::CapabilityId as AirCapabilityId;
 
     use super::Registry;
-    use crate::manifest::{Manifest, ProvidedCapability, SoftwareIdentity};
+    use crate::manifest::{
+        Manifest, ProvidedCapability, SoftwareIdentity, UiExtensionKind, UiExtensionPoint,
+    };
+    use adaptive_ir::CapabilityFacts;
 
     fn capability(id: &str) -> AirCapabilityId {
         AirCapabilityId::new(id.split('.').map(str::to_string).collect())
@@ -343,5 +386,67 @@ mod tests {
                 second.resolve_capability(&capability(id))
             );
         }
+    }
+
+    /// A Manifest whose single Capability declares the given UI extension points.
+    fn manifest_with_points(points: &[(&str, UiExtensionKind)]) -> Manifest {
+        let mut provided = ProvidedCapability::new(capability("data.viewer"), "shows data");
+        provided.ui_extension_points = points
+            .iter()
+            .map(|(name, kind)| UiExtensionPoint::new(*name, *kind))
+            .collect();
+        Manifest::new(
+            SoftwareIdentity::new("data", "data", "1.0.0"),
+            vec![provided],
+        )
+    }
+
+    #[test]
+    fn a_panel_extension_point_matches_its_name() {
+        let mut registry = Registry::new();
+        registry.register(manifest_with_points(&[("data", UiExtensionKind::Panel)]));
+
+        assert_eq!(
+            registry.declares_panel(&capability("data.viewer"), "data"),
+            Some(true)
+        );
+        assert_eq!(
+            registry.declares_panel(&capability("data.viewer"), "other"),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn a_control_extension_point_does_not_match_a_panel() {
+        let mut registry = Registry::new();
+        registry.register(manifest_with_points(&[("data", UiExtensionKind::Control)]));
+
+        assert_eq!(
+            registry.declares_panel(&capability("data.viewer"), "data"),
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn an_unregistered_capability_has_no_facts() {
+        let registry = Registry::new();
+
+        assert_eq!(
+            registry.declares_panel(&capability("data.viewer"), "data"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_capability_an_update_drops_has_no_facts() {
+        let mut registry = Registry::new();
+        registry.register(manifest_with_points(&[("data", UiExtensionKind::Panel)]));
+        // The update supersedes the Manifest and drops the Capability.
+        registry.register(manifest("data", &[]));
+
+        assert_eq!(
+            registry.declares_panel(&capability("data.viewer"), "data"),
+            None
+        );
     }
 }
