@@ -91,6 +91,12 @@ MUST reach the same compatibility result whether or not the extension area is
 present. The extension area exists so that analysis metadata can grow without
 reopening this RFC.
 
+**Stage 0 implementation status.** The reference implementation stores only the
+**software identity** and **provided Capabilities** groups. The **provenance** and
+**extension area** groups are not yet in the struct; their fields depend on the
+integrity mechanism, which is not yet chosen
+([04-capability-model.md](../04-capability-model.md)).
+
 ### 2 · Capability declaration
 
 Each provided Capability declares the facts the Resolver and the compiler need.
@@ -182,6 +188,11 @@ from the declarations, the matrix and the adapter set alone.
 
 This keeps the Manifest honest: it states facts, and the OS decides what those
 facts permit.
+
+**Stage 0 implementation status.** The Resolver contract in this section is not
+met: the reference implementation exposes only a raw Capability-ID to handle
+lookup and computes no compatibility judgment. The judgment is a **separate seam**,
+implemented in a later stage ([04-capability-model.md](../04-capability-model.md)).
 
 ### 6 · Boundary with RFC 0005
 

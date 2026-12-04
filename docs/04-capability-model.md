@@ -161,6 +161,11 @@ for **software identity**, **provenance** (origin, integrity, and declared
 versus inferred), **provided Capabilities**, and an **extension area** reserved
 for metadata that is not required for resolution.
 
+**Stage 0 status:** the reference implementation's `Manifest` stores only the
+software identity and its provided Capabilities. The **provenance** and
+**extension area** groups are the target design and are not yet in the struct:
+their fields depend on the integrity mechanism (below), which is not yet chosen.
+
 Each provided Capability declares the facts the Resolver and the compiler need:
 its **Capability ID** (a qualified name, the identity AIR binds to), a
 description, its **Capability version**, its **interface** (input and output
@@ -203,6 +208,12 @@ internal **handle**, the identity a lowered plan carries
 it names a Capability ID, and the registry is the lookup behind it. The Stage 0
 resolution surface is exactly that lookup; the structured discovery surface a model
 queries (#75) is a later addition and MUST NOT change the resolution result.
+
+**Stage 0 status:** the reference implementation provides only this raw lookup —
+`resolve_capability` returns the handle or nothing. The compatibility judgment,
+the resolution result, and the limitation/adapter record are the target design and
+are not implemented; the judgment is a **separate seam** from the lookup
+([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
 **Stage 0 handle allocation.** The registry assigns a handle to each Capability ID
 **sequentially**, in the order its Manifest is registered, starting at one;
