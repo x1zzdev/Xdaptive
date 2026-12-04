@@ -79,6 +79,18 @@ pub enum ValidationError {
         /// The panel name the Capability does not declare.
         panel: String,
     },
+    /// Two panels in one interface composition share a name (RFC 0007 §2).
+    DuplicatePanelName {
+        /// The panel name that is declared more than once.
+        panel: String,
+    },
+    /// One alias appears more than once in the same panel (RFC 0007 §2).
+    DuplicatePlacement {
+        /// The panel the alias is placed in more than once.
+        panel: String,
+        /// The alias that is placed more than once.
+        alias: String,
+    },
 }
 
 impl fmt::Display for ValidationError {
@@ -100,6 +112,15 @@ impl fmt::Display for ValidationError {
                 write!(
                     f,
                     "Capability `{alias}` does not declare a `panel` UI extension point named `{panel}`"
+                )
+            }
+            Self::DuplicatePanelName { panel } => {
+                write!(f, "panel `{panel}` is declared more than once")
+            }
+            Self::DuplicatePlacement { panel, alias } => {
+                write!(
+                    f,
+                    "alias `{alias}` is placed more than once in panel `{panel}`"
                 )
             }
         }
@@ -323,11 +344,31 @@ fn check_plan_references(plan: &PlanDecl, base: &WorkspaceDecl, errors: &mut Vec
     }
 }
 
-/// Checks the aliases a panel shows.
+/// Checks the aliases a panel shows and the interface-composition uniqueness
+/// rules (RFC 0007 §2).
+///
+/// Panel names MUST be unique within one interface composition, and one alias
+/// MUST NOT appear more than once in the same panel
+/// ([`docs/05-adaptive-ir.md`]).
+///
+/// [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
 fn check_interface(interface: &InterfaceDecl, aliases: &[&str], errors: &mut Vec<ValidationError>) {
+    let mut seen_panels = HashSet::new();
     for panel in &interface.panels {
+        if !seen_panels.insert(panel.name.as_str()) {
+            errors.push(ValidationError::DuplicatePanelName {
+                panel: panel.name.clone(),
+            });
+        }
+        let mut seen_placements = HashSet::new();
         for alias in &panel.capabilities {
             check_alias(alias, aliases, errors);
+            if !seen_placements.insert(alias.as_str()) {
+                errors.push(ValidationError::DuplicatePlacement {
+                    panel: panel.name.clone(),
+                    alias: alias.clone(),
+                });
+            }
         }
     }
 }
@@ -542,6 +583,50 @@ workspace "w" {
             validate(&document),
             vec![ValidationError::DuplicateAlias {
                 alias: "dup".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn duplicate_panel_names_are_reported() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability a.b as first
+    interface {
+        panel "p" { first }
+        panel "p" { first }
+    }
+}
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            validate(&document),
+            vec![ValidationError::DuplicatePanelName {
+                panel: "p".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_duplicate_placement_in_a_panel_is_reported() {
+        let document = parse(
+            r#"
+air 0.1;
+workspace "w" {
+    capability a.b as first
+    interface { panel "p" { first first } }
+}
+"#,
+        )
+        .unwrap();
+        assert_eq!(
+            validate(&document),
+            vec![ValidationError::DuplicatePlacement {
+                panel: "p".to_string(),
+                alias: "first".to_string(),
             }]
         );
     }
