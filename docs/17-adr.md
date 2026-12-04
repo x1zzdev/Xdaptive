@@ -113,8 +113,9 @@ type system and the async policy complete the execution semantics.
   The validator matches AIR's interface composition against the declared points —
   a Capability a panel places MUST declare a `panel` extension point with the
   panel's name. The match covers a workspace's composition and a plan's, resolving
-  the aliases the plan itself `add`s or `replace`s and leaving a base-workspace
-  alias to the base. Both are declaration only at Stage 0; the endpoint encoding is
+  the aliases the plan itself `add`s or `replace`s and, when the plan is validated
+  against the base it extends, the base-workspace aliases too. Both are declaration
+  only at Stage 0; the endpoint encoding is
   the wire format's concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
 ### Unified experience

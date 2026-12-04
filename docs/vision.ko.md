@@ -1984,3 +1984,25 @@ AIR과 렌더러 사이의 **UI Composition Layer** 계약을 RFC 0007로 확정
 프로세스 경계.
 
 상세 근거: `docs/rfc/0007-ui-composition-layer-contract.md`.
+
+# 부록 Q. 2026-12-04 plan 패널의 base workspace alias 확장점 일치 검사 (#99 후속)
+
+앞선 확장(부록 O)은 plan의 인터페이스 구성에서 plan 지역 alias만 해소해 대조하고,
+패널이 배치한 base workspace alias는 검증기가 base를 보유하지 않으므로 base의
+검증에 맡겼다. 그러나 base의 자체 검증은 그 base가 자기 인터페이스에서 배치한
+alias만 검사하므로, plan 패널이 base alias를 base가 선언하지 않은 패널에 배치하면
+아무도 잡지 못했다. 이제 plan을 base에 대해 검증할 때
+(`validate_plan_against_base`) base의 Capability 선언까지 해소해 같은
+**panel↔UI 확장점 일치 검사**를 적용한다.
+
+- 검사는 부록 N·O와 같은 `CapabilityFacts` seam·같은 `MissingUiExtensionPoint`
+  오류를 재사용하며, 다섯 검증 단계 중 **type check**에 그대로 포함된다.
+- plan 지역 alias는 `validate_with`가, base workspace alias는 base를 보유한
+  `validate_plan_against_base`가 검사하므로, 두 함수를 함께 호출해도 같은 배치를
+  두 번 보고하지 않는다.
+- 미해결 alias(plan 지역도 base도 아님)는 기존대로 `UnknownAlias`가 보고하며,
+  이 확장점 검사는 그 경우 조용히 넘긴다.
+
+권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
+
+상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.

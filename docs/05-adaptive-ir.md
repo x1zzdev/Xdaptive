@@ -200,8 +200,9 @@ The validator checks the composition **fail-closed** before lowering. A duplicat
 panel name, a duplicate placement in one panel, an unresolved alias, or a placement
 with no matching `panel` extension point fails validation. The check covers a
 workspace's interface composition and a plan's; a plan resolves the aliases it
-`add`s or `replace`s itself, while a panel placing a base-workspace alias is left
-to the base's validation, because a plan document does not carry its base. The UI
+`add`s or `replace`s itself, and a panel placing a base-workspace alias is
+resolved against the base when the plan is validated against it, so the same
+extension-point match applies. The UI
 Composition Layer then decides which panels are shown from the Workspace's
 interface state — **composition** (presence, membership, visibility), not layout
 (**arrangement**, Stage 5) or drawing (**rendering**, the renderer) — and ignores a
