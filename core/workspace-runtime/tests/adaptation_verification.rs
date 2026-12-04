@@ -91,7 +91,7 @@ fn a_migrated_swap_passes_both_layers_and_commits() {
 
     let mut runtime = runtime();
     let version = runtime
-        .adapt(&swap_plan(), bump(), |_candidate| {
+        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
             // 6. Migrate the state (step 1 of the three-step policy).
             let mut replacement = engine();
             replacement.set_state(snapshot);
@@ -124,7 +124,7 @@ fn a_re_derived_swap_passes_both_layers_and_commits() {
 
     let mut runtime = runtime();
     let version = runtime
-        .adapt(&swap_plan(), bump(), |_candidate| {
+        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
             let mut replacement = engine();
             replacement
                 .re_derive(snapshot.position)
@@ -158,7 +158,7 @@ fn a_change_that_loses_state_is_rejected_and_rolled_back() {
     let previous = runtime.workspace().version;
 
     let error = runtime
-        .adapt(&swap_plan(), bump(), |_candidate| {
+        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
             // A migration that advances the position without recording the
             // observation breaks the `position == count` invariant.
             let mut dropped = snapshot;

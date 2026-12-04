@@ -162,7 +162,20 @@ fn an_air_plan_compiles_and_commits_as_a_transaction() {
         ..WorkspaceVersion::default()
     };
     let version = runtime
-        .adapt(&plan, bump, |_| true)
+        .adapt(&plan, bump, |_candidate, migrations| {
+            // The compiler lowered the AIR `migrate reader -> reader by
+            // re-derive`, and the runtime hands the validated declaration to the
+            // test step as the state owner's instruction.
+            assert_eq!(
+                migrations,
+                &[Migration::new(
+                    CapabilityId::new(1),
+                    CapabilityId::new(4),
+                    true,
+                )]
+            );
+            true
+        })
         .expect("the change commits");
 
     let committed = runtime.workspace();

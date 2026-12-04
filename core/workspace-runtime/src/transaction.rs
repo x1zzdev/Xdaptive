@@ -21,7 +21,7 @@
 use core::fmt;
 
 use adaptive_core::{
-    AdaptationPlan, CapabilityId, Connection, PlanOp, Port, Workspace, WorkspaceVersion,
+    AdaptationPlan, CapabilityId, Connection, Migration, PlanOp, Port, Workspace, WorkspaceVersion,
 };
 
 /// A reason a plan is not valid against the current composition
@@ -82,6 +82,23 @@ impl fmt::Display for PlanError {
 
 impl std::error::Error for PlanError {}
 
+/// The result of staging a plan (steps 3 and 4 of
+/// [10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
+///
+/// The **candidate** is the Workspace with the composition changes applied; it is
+/// committed by the caller only after it passes its test. The **migrations** are
+/// the plan's `migrate` declarations, in plan order, that the stage validated
+/// against the composition. They are handed to the test step as the state
+/// owner's instruction ([07-execution-model.md](../../docs/07-execution-model.md));
+/// staging validates them but does not move state.
+#[derive(Debug)]
+pub(crate) struct Staged {
+    /// The candidate Workspace with the composition changes applied.
+    pub(crate) workspace: Workspace,
+    /// The validated `migrate` declarations, in plan order.
+    pub(crate) migrations: Vec<Migration>,
+}
+
 /// Stages `plan` against `workspace` (steps 3 and 4 of
 /// [10-adaptation-transactions.md](../../docs/10-adaptation-transactions.md)).
 ///
@@ -92,7 +109,8 @@ impl std::error::Error for PlanError {}
 /// ([07-execution-model.md](../../docs/07-execution-model.md)). The input
 /// `workspace` is not touched, and the version is left unchanged: the increment
 /// is applied by the commit, not by staging. The returned candidate is committed
-/// by the caller only after it passes its test.
+/// by the caller only after it passes its test, and the validated migrations are
+/// carried with it for that test.
 ///
 /// # Errors
 ///
@@ -100,8 +118,9 @@ impl std::error::Error for PlanError {}
 /// (or is already bound), replaces a Capability with itself, adds a connection
 /// that is already present, or adds a panel whose name is already in the
 /// composition.
-pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Workspace, PlanError> {
+pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Staged, PlanError> {
     let mut candidate = workspace.clone();
+    let mut migrations = Vec::new();
     for op in plan.ops() {
         match op {
             PlanOp::Bind(capability) => {
@@ -161,10 +180,14 @@ pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Work
                         capability: migration.to,
                     });
                 }
+                migrations.push(*migration);
             }
         }
     }
-    Ok(candidate)
+    Ok(Staged {
+        workspace: candidate,
+        migrations,
+    })
 }
 
 /// Whether `connection`'s endpoints are already connected in `workspace`.
@@ -244,8 +267,11 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.capabilities.len(), 2);
-        assert_eq!(staged.capabilities[1].capability, CapabilityId::new(20));
+        assert_eq!(staged.workspace.capabilities.len(), 2);
+        assert_eq!(
+            staged.workspace.capabilities[1].capability,
+            CapabilityId::new(20)
+        );
     }
 
     #[test]
@@ -256,7 +282,7 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert!(staged.capabilities.is_empty());
+        assert!(staged.workspace.capabilities.is_empty());
     }
 
     #[test]
@@ -270,7 +296,10 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.capabilities[0].capability, CapabilityId::new(20));
+        assert_eq!(
+            staged.workspace.capabilities[0].capability,
+            CapabilityId::new(20)
+        );
     }
 
     #[test]
@@ -282,7 +311,7 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.version, WorkspaceVersion::default());
+        assert_eq!(staged.workspace.version, WorkspaceVersion::default());
     }
 
     #[test]
@@ -378,7 +407,7 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.capabilities.len(), 1);
+        assert_eq!(staged.workspace.capabilities.len(), 1);
     }
 
     #[test]
@@ -393,8 +422,8 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.connections.len(), 1);
-        assert_eq!(staged.connections[0].from.name, "rows");
+        assert_eq!(staged.workspace.connections.len(), 1);
+        assert_eq!(staged.workspace.connections[0].from.name, "rows");
     }
 
     #[test]
@@ -433,8 +462,8 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged.interface.len(), 1);
-        assert_eq!(staged.interface[0].name, "data");
+        assert_eq!(staged.workspace.interface.len(), 1);
+        assert_eq!(staged.workspace.interface[0].name, "data");
     }
 
     #[test]
@@ -468,7 +497,44 @@ mod tests {
         )
         .expect("the plan stages");
 
-        assert_eq!(staged, workspace());
+        assert_eq!(staged.workspace, workspace());
+    }
+
+    #[test]
+    fn staging_carries_the_validated_migrations_in_plan_order() {
+        let migration = Migration::new(CapabilityId::new(10), CapabilityId::new(10), true);
+        let staged = stage(
+            &workspace(),
+            &plan(vec![
+                PlanOp::Migrate(migration),
+                PlanOp::Bind(CapabilityId::new(20)),
+                PlanOp::Migrate(Migration::new(
+                    CapabilityId::new(20),
+                    CapabilityId::new(20),
+                    false,
+                )),
+            ]),
+        )
+        .expect("the plan stages");
+
+        assert_eq!(
+            staged.migrations,
+            vec![
+                migration,
+                Migration::new(CapabilityId::new(20), CapabilityId::new(20), false),
+            ]
+        );
+    }
+
+    #[test]
+    fn staging_a_plan_without_migrations_carries_none() {
+        let staged = stage(
+            &workspace(),
+            &plan(vec![PlanOp::Bind(CapabilityId::new(20))]),
+        )
+        .expect("the plan stages");
+
+        assert!(staged.migrations.is_empty());
     }
 
     #[test]

@@ -111,7 +111,7 @@ fn a_manifest_backed_plan_lowers_and_commits_as_a_transaction() {
         ..WorkspaceVersion::default()
     };
     let version = runtime
-        .adapt(&plan, bump, |_| true)
+        .adapt(&plan, bump, |_, _| true)
         .expect("the change commits");
 
     let bound: Vec<CapabilityId> = runtime

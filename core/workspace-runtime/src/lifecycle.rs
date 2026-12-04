@@ -16,7 +16,9 @@
 
 use core::fmt;
 
-use adaptive_core::{AdaptationPlan, CapabilityId, Workspace, WorkspaceId, WorkspaceVersion};
+use adaptive_core::{
+    AdaptationPlan, CapabilityId, Migration, Workspace, WorkspaceId, WorkspaceVersion,
+};
 use adaptive_vm::{CallContext, Value, ValueType, VerifiedModule};
 
 use crate::executor::{ExecutionError, Executor, Trust};
@@ -373,7 +375,11 @@ impl<E: Executor> WorkspaceRuntime<E> {
     ///
     /// `test` is step 5 of the procedure: the check that the changed environment
     /// is correct. The PoC plugs its two-layer verification in here
-    /// ([13-poc.md](../../docs/13-poc.md)).
+    /// ([13-poc.md](../../docs/13-poc.md)). It receives the candidate and the
+    /// plan's **validated** `migrate` declarations — the state owner's instruction
+    /// for the state transfer, in plan order
+    /// ([07-execution-model.md](../../docs/07-execution-model.md)) — so it does
+    /// not read them back out of the plan itself.
     ///
     /// # Errors
     ///
@@ -383,15 +389,16 @@ impl<E: Executor> WorkspaceRuntime<E> {
         &mut self,
         plan: &AdaptationPlan,
         bump: WorkspaceVersion,
-        test: impl FnOnce(&Workspace) -> bool,
+        test: impl FnOnce(&Workspace, &[Migration]) -> bool,
     ) -> Result<WorkspaceVersion, AdaptError> {
         self.guard(Operation::Adapt)?; // phase
         let snapshot = self.workspace.clone(); // 1. Snapshot
-        let mut candidate = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
-        if !test(&candidate) {
+        let staged = stage(&snapshot, plan)?; // 3. Validate + 4. Stage
+        if !test(&staged.workspace, &staged.migrations) {
             // 5. Test failed
             return Err(AdaptError::TestFailed); // 7. Rollback (discard the candidate)
         }
+        let mut candidate = staged.workspace; // 6. Commit: the tested candidate
         candidate.version = bumped(snapshot.version, bump); // 6. Commit: increment at commit
         self.workspace = candidate; // 6. Commit (atomic swap)
         Ok(self.workspace.version)
@@ -477,7 +484,8 @@ impl<E: Executor + Clone> WorkspaceRuntime<E> {
 #[cfg(test)]
 mod tests {
     use adaptive_core::{
-        AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
+        AdaptationPlan, CapabilityId, Migration, PlanOp, TaskGoal, Workspace, WorkspaceId,
+        WorkspaceVersion,
     };
     use adaptive_vm::{
         AbiDeclaration, AbiVersion, CallContext, Instruction, Module, Value, ValueType, verify,
@@ -756,12 +764,49 @@ mod tests {
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
         let version = runtime
-            .adapt(&plan, bump_software(), |_| true)
+            .adapt(&plan, bump_software(), |_, _| true)
             .expect("adapt commits");
 
         assert_eq!(version.software, 1);
         assert_eq!(runtime.workspace().capabilities.len(), 2);
         assert_eq!(runtime.workspace().version.software, 1);
+    }
+
+    #[test]
+    fn the_test_step_receives_the_validated_migrations_in_plan_order() {
+        let mut runtime = initialized();
+        runtime
+            .extend(CapabilityId::new(10))
+            .expect("extend succeeds");
+        let plan = AdaptationPlan::new(vec![
+            PlanOp::Bind(CapabilityId::new(20)),
+            PlanOp::Migrate(Migration::new(
+                CapabilityId::new(10),
+                CapabilityId::new(20),
+                true,
+            )),
+            PlanOp::Migrate(Migration::new(
+                CapabilityId::new(20),
+                CapabilityId::new(10),
+                false,
+            )),
+        ]);
+
+        let mut seen = Vec::new();
+        runtime
+            .adapt(&plan, bump_software(), |_candidate, migrations| {
+                seen = migrations.to_vec();
+                true
+            })
+            .expect("adapt commits");
+
+        assert_eq!(
+            seen,
+            vec![
+                Migration::new(CapabilityId::new(10), CapabilityId::new(20), true),
+                Migration::new(CapabilityId::new(20), CapabilityId::new(10), false),
+            ]
+        );
     }
 
     #[test]
@@ -773,7 +818,7 @@ mod tests {
         let before = runtime.workspace().clone();
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
 
-        let result = runtime.adapt(&plan, bump_software(), |_| false);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| false);
 
         assert_eq!(result, Err(AdaptError::TestFailed));
         assert_eq!(runtime.workspace(), &before);
@@ -789,7 +834,7 @@ mod tests {
         // Capability 10 is already bound.
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(10))]);
 
-        let result = runtime.adapt(&plan, bump_software(), |_| true);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| true);
 
         assert_eq!(
             result,
@@ -805,7 +850,7 @@ mod tests {
         let plan = AdaptationPlan::new(vec![PlanOp::Bind(CapabilityId::new(20))]);
         let mut runtime = WorkspaceRuntime::create(workspace(1), InProcessExecutor::new());
 
-        let result = runtime.adapt(&plan, bump_software(), |_| true);
+        let result = runtime.adapt(&plan, bump_software(), |_, _| true);
 
         assert_eq!(
             result,
