@@ -57,3 +57,9 @@ and the workspace skeleton.
   re-derived state passes both the numerical-equivalence and state-integrity
   layers, and a change that loses state is rejected and rolled back
   (`docs/13-poc.md`).
+- Stage 0 interface-composition check: `adaptive-ir` validates a panel's
+  Capability against the UI extension points declared in its Manifest through the
+  `CapabilityFacts` seam, which `adaptive-registry` implements over its current
+  Manifests, so a Capability a panel places MUST declare a `panel` extension point
+  with the panel's name (`docs/05-adaptive-ir.md`, `docs/04-capability-model.md`,
+  #99).
