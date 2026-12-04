@@ -21,4 +21,6 @@ pub use ast::{
     TypeRef, Unit, WorkspaceDecl, WorkspaceItem,
 };
 pub use parser::{ParseError, parse};
-pub use validator::{CapabilityFacts, ValidationError, validate, validate_with};
+pub use validator::{
+    CapabilityFacts, ValidationError, validate, validate_plan_against_base, validate_with,
+};

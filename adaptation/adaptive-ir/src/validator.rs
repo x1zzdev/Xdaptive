@@ -8,13 +8,17 @@
 //! attach. A plan is checked for duplicate bindings and for the interface
 //! composition its own `add`/`replace` aliases resolve; a panel placing a
 //! base-workspace alias is left to the base, which the validator does not hold.
+//!
+//! [`validate_plan_against_base`] supplies that base: given the Workspace a plan
+//! extends, it resolves every alias the plan references against the aliases the
+//! plan `add`s plus the base's, as RFC 0006 §3 requires of the dependency check.
 
 use core::fmt;
 use std::collections::HashSet;
 
 use crate::ast::{
-    BodyItem, CapabilityDecl, CapabilityId, Declaration, Document, InterfaceDecl, PlanDecl,
-    PlanItem, SchemaVersion, WorkspaceDecl, WorkspaceItem,
+    Assertion, BodyItem, CapabilityDecl, CapabilityId, Declaration, Document, InterfaceDecl,
+    PlanDecl, PlanItem, SchemaVersion, WorkspaceDecl, WorkspaceItem,
 };
 
 /// The major schema version the Stage 0 compiler accepts.
@@ -133,6 +137,26 @@ pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<V
     errors
 }
 
+/// Validates a plan's alias references against the base Workspace it extends,
+/// returning every problem found.
+///
+/// RFC 0006 §3 makes alias resolution a fail-closed, validation-time step: an
+/// alias MUST resolve against the base Workspace's AIR source. A plan resolves a
+/// `connect`, a contract assertion, a gate, a `migrate` and a panel placement
+/// against the aliases it `add`s plus the base's; a `replace` resolves its own
+/// alias against the base, since it swaps the implementation behind an existing
+/// binding. This is the plan half of the dependency check
+/// ([`docs/05-adaptive-ir.md`] step 3); the document half is [`validate`], so a
+/// caller runs both and combines the results.
+///
+/// [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
+#[must_use]
+pub fn validate_plan_against_base(plan: &PlanDecl, base: &WorkspaceDecl) -> Vec<ValidationError> {
+    let mut errors = Vec::new();
+    check_plan_references(plan, base, &mut errors);
+    errors
+}
+
 /// Enforces the schema-version rule of RFC 0003 §1.
 fn check_schema(schema: SchemaVersion, errors: &mut Vec<ValidationError>) {
     if schema.major != SUPPORTED_MAJOR {
@@ -188,7 +212,17 @@ fn check_capability(
     aliases: &[&str],
     errors: &mut Vec<ValidationError>,
 ) {
-    for item in &capability.body {
+    check_contracts(&capability.body, capability.gate.as_ref(), aliases, errors);
+}
+
+/// Checks the ports a body's contracts and an optional gate reference.
+fn check_contracts(
+    body: &[BodyItem],
+    gate: Option<&Assertion>,
+    aliases: &[&str],
+    errors: &mut Vec<ValidationError>,
+) {
+    for item in body {
         match item {
             BodyItem::Requires(assertion) | BodyItem::Ensures(assertion) => {
                 check_alias(&assertion.port.alias, aliases, errors);
@@ -196,8 +230,52 @@ fn check_capability(
             BodyItem::Setting(_) => {}
         }
     }
-    if let Some(gate) = &capability.gate {
+    if let Some(gate) = gate {
         check_alias(&gate.port.alias, aliases, errors);
+    }
+}
+
+/// Checks every alias a plan references against the aliases it `add`s and the
+/// aliases its base Workspace binds (RFC 0006 §3).
+///
+/// A `replace` is the exception: it swaps the implementation behind an existing
+/// binding, so its alias MUST resolve against the base, not against the plan's
+/// own `add`s.
+fn check_plan_references(plan: &PlanDecl, base: &WorkspaceDecl, errors: &mut Vec<ValidationError>) {
+    let base_aliases: Vec<&str> = base
+        .capabilities()
+        .map(|capability| capability.alias.as_str())
+        .collect();
+    let mut known: Vec<&str> = base_aliases.clone();
+    for item in &plan.items {
+        if let PlanItem::Add(capability) = item {
+            known.push(capability.alias.as_str());
+        }
+    }
+
+    for item in &plan.items {
+        match item {
+            PlanItem::Add(capability) => {
+                check_contracts(&capability.body, capability.gate.as_ref(), &known, errors);
+            }
+            PlanItem::Replace(replace) => {
+                check_alias(&replace.alias, &base_aliases, errors);
+                check_contracts(&replace.body, replace.gate.as_ref(), &known, errors);
+            }
+            PlanItem::Connect(connection) => {
+                check_alias(&connection.from.alias, &known, errors);
+                check_alias(&connection.to.alias, &known, errors);
+            }
+            PlanItem::Interface(interface) => check_interface(interface, &known, errors),
+            PlanItem::Migrate(migration) => {
+                check_alias(&migration.from, &known, errors);
+                check_alias(&migration.to, &known, errors);
+            }
+            PlanItem::Goal(_)
+            | PlanItem::Type(_)
+            | PlanItem::Permission(_)
+            | PlanItem::Resource(_) => {}
+        }
     }
 }
 
@@ -313,8 +391,10 @@ fn check_alias(alias: &str, aliases: &[&str], errors: &mut Vec<ValidationError>)
 mod tests {
     use std::collections::HashMap;
 
-    use super::{CapabilityFacts, ValidationError, validate, validate_with};
-    use crate::ast::CapabilityId;
+    use super::{
+        CapabilityFacts, ValidationError, validate, validate_plan_against_base, validate_with,
+    };
+    use crate::ast::{CapabilityId, Declaration, WorkspaceDecl};
     use crate::parse;
 
     /// A facts source backed by the `panel` extension points each Capability ID
@@ -556,5 +636,189 @@ plan extend "w" {
         let facts = StubFacts::default();
 
         assert!(validate_with(&document, &facts).is_empty());
+    }
+
+    /// The base Workspace a plan extends, parsed from AIR.
+    fn base(source: &str) -> WorkspaceDecl {
+        let document = parse(source).expect("AIR parses");
+        let Declaration::Workspace(workspace) = document.declaration else {
+            panic!("expected a workspace");
+        };
+        workspace
+    }
+
+    fn plan_decl(source: &str) -> crate::ast::PlanDecl {
+        let document = parse(source).expect("AIR parses");
+        let Declaration::Plan(plan) = document.declaration else {
+            panic!("expected a plan");
+        };
+        plan
+    }
+
+    const BASE: &str = r#"
+air 0.1;
+workspace "w" {
+    capability csv.reader as reader
+    capability data.viewer as viewer
+}
+"#;
+
+    #[test]
+    fn a_plan_connect_resolving_against_the_base_and_its_adds_validates() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr
+    connect reader.rows -> corr.input
+    connect corr.result -> viewer.input
+}
+"#,
+        );
+
+        assert!(validate_plan_against_base(&plan, &base(BASE)).is_empty());
+    }
+
+    #[test]
+    fn a_plan_connect_to_an_unknown_alias_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    connect reader.rows -> writer.input
+}
+"#,
+        );
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "writer".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_contract_resolving_against_the_base_validates() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader {
+        requires reader.value > 0;
+        ensures reader.value != 0;
+    }
+}
+"#,
+        );
+
+        assert!(validate_plan_against_base(&plan, &base(BASE)).is_empty());
+    }
+
+    #[test]
+    fn a_plan_contract_to_an_unknown_alias_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr {
+        requires missing.input > 0;
+    }
+}
+"#,
+        );
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "missing".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_gate_to_an_unknown_alias_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr when missing.flag == true
+}
+"#,
+        );
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "missing".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_migrate_to_an_unknown_alias_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    migrate reader -> missing by re-derive
+}
+"#,
+        );
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "missing".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_panel_placing_an_unknown_alias_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    interface { panel "data" { viewer missing } }
+}
+"#,
+        );
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "missing".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_replace_resolves_its_alias_against_the_base() {
+        let valid = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
+}
+"#,
+        );
+        assert!(validate_plan_against_base(&valid, &base(BASE)).is_empty());
+
+        // The alias is not bound in the base, so the swap has nothing to replace.
+        let invalid = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace missing with csv.fast_reader
+}
+"#,
+        );
+        assert_eq!(
+            validate_plan_against_base(&invalid, &base(BASE)),
+            vec![ValidationError::UnknownAlias {
+                alias: "missing".to_string(),
+            }]
+        );
     }
 }
