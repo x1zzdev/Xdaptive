@@ -17,8 +17,11 @@
 //! [`docs/06-adaptive-compiler.md`]: ../../../docs/06-adaptive-compiler.md
 
 use core::fmt;
+use std::collections::HashMap;
 
-use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
+use adaptive_core::{
+    AdaptationPlan, CapabilityId, Connection, InterfacePanel, Migration, Passing, PlanOp, Port,
+};
 use adaptive_ir::{
     CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, Document, PlanDecl, PlanItem,
     ValidationError, WorkspaceDecl, validate_plan_with_base,
@@ -46,20 +49,10 @@ pub enum PlanLowerError {
         /// The Capability ID that did not resolve.
         capability: AirCapabilityId,
     },
-    /// A `replace` names an alias the base workspace does not bind.
+    /// A reference names an alias neither the plan nor the base workspace binds.
     UnknownAlias {
         /// The alias that did not resolve.
         alias: String,
-    },
-    /// A `migrate` declaration is not lowered at Stage 0.
-    ///
-    /// The state-migration protocol is not implemented yet, so a plan that
-    /// declares a migration is rejected rather than lowered without it.
-    UnsupportedMigration {
-        /// The alias the migration moves state from.
-        from: String,
-        /// The alias the migration moves state to.
-        to: String,
     },
 }
 
@@ -70,12 +63,9 @@ impl fmt::Display for PlanLowerError {
                 write!(f, "Capability `{capability}` is not registered")
             }
             Self::UnknownAlias { alias } => {
-                write!(f, "alias `{alias}` is not bound in the base workspace")
-            }
-            Self::UnsupportedMigration { from, to } => {
                 write!(
                     f,
-                    "a `migrate {from} -> {to}` declaration is not supported at Stage 0"
+                    "alias `{alias}` is not bound by the plan or the base workspace"
                 )
             }
         }
@@ -86,32 +76,34 @@ impl std::error::Error for PlanLowerError {}
 
 /// Lowers an AIR `plan` to the runtime's resolved composition-change plan.
 ///
-/// Only the items that change composition are lowered: `add` becomes a
-/// [`PlanOp::Bind`] and `replace` becomes a [`PlanOp::Replace`]. The remaining
-/// items (`goal`, `type`, `connect`, `interface`, `permission`, `resource`) do
-/// not change composition and are not part of the plan. A `migrate` declaration
-/// carries state-migration intent the runtime cannot yet apply, so it is
-/// **rejected** rather than silently dropped. The version increment is not
-/// produced here; the runtime applies it at commit.
+/// Every item that names a Capability is lowered, not silently dropped: `add`
+/// becomes a [`PlanOp::Bind`], `replace` a [`PlanOp::Replace`], `connect` a
+/// [`PlanOp::Connect`], `interface` adds its panels with [`PlanOp::AddPanel`],
+/// and `migrate` a [`PlanOp::Migrate`]. The remaining items (`goal`, `type`,
+/// `permission`, `resource`) do not change composition and are not part of the
+/// plan. The version increment is not produced here; the runtime applies it at
+/// commit.
+///
+/// A reference resolves against the aliases the plan itself `add`s or `replace`s
+/// first, then against the base Workspace. A `migrate`'s **from** end resolves
+/// against the base (the pre-change binding) and its **to** end against the plan
+/// (the post-change binding), so a migration that accompanies a `replace` names
+/// the old Capability and the new one.
 ///
 /// # Errors
 ///
 /// Returns a [`PlanLowerError`] when the resolver cannot resolve a Capability
-/// identity or an alias the plan names, or when the plan declares a `migrate`
-/// the compiler cannot yet lower.
+/// identity or an alias the plan references.
 pub fn lower_plan(
     plan: &PlanDecl,
     resolver: &impl PlanResolver,
 ) -> Result<AdaptationPlan, PlanLowerError> {
+    let local = plan_local_aliases(plan, resolver)?;
     let mut ops = Vec::new();
     for item in &plan.items {
         match item {
             PlanItem::Add(capability) => {
-                let id = resolver
-                    .resolve_capability(&capability.capability)
-                    .ok_or_else(|| PlanLowerError::UnknownCapability {
-                        capability: capability.capability.clone(),
-                    })?;
+                let id = resolve_capability(resolver, &capability.capability)?;
                 ops.push(PlanOp::Bind(id));
             }
             PlanItem::Replace(replace) => {
@@ -120,28 +112,120 @@ pub fn lower_plan(
                         alias: replace.alias.clone(),
                     }
                 })?;
-                let to = resolver
-                    .resolve_capability(&replace.capability)
-                    .ok_or_else(|| PlanLowerError::UnknownCapability {
-                        capability: replace.capability.clone(),
-                    })?;
+                let to = resolve_capability(resolver, &replace.capability)?;
                 ops.push(PlanOp::Replace { from, to });
             }
+            PlanItem::Connect(connection) => {
+                let from = resolve_reference(&connection.from.alias, &local, resolver)?;
+                let to = resolve_reference(&connection.to.alias, &local, resolver)?;
+                ops.push(PlanOp::Connect(Connection::new(
+                    Port::new(from, &connection.from.port),
+                    Port::new(to, &connection.to.port),
+                    passing(connection.passing),
+                )));
+            }
+            PlanItem::Interface(interface) => {
+                for panel in &interface.panels {
+                    let mut capabilities = Vec::new();
+                    for alias in &panel.capabilities {
+                        capabilities.push(resolve_reference(alias, &local, resolver)?);
+                    }
+                    ops.push(PlanOp::AddPanel(InterfacePanel::new(
+                        &panel.name,
+                        capabilities,
+                    )));
+                }
+            }
             PlanItem::Migrate(migration) => {
-                return Err(PlanLowerError::UnsupportedMigration {
-                    from: migration.from.clone(),
-                    to: migration.to.clone(),
-                });
+                let from = resolve_base_reference(&migration.from, &local, resolver)?;
+                let to = resolve_reference(&migration.to, &local, resolver)?;
+                ops.push(PlanOp::Migrate(Migration::new(
+                    from,
+                    to,
+                    migration.by_re_derive,
+                )));
             }
             PlanItem::Goal(_)
             | PlanItem::Type(_)
-            | PlanItem::Connect(_)
-            | PlanItem::Interface(_)
             | PlanItem::Permission(_)
             | PlanItem::Resource(_) => {}
         }
     }
     Ok(AdaptationPlan::new(ops))
+}
+
+/// Builds the alias table the plan binds through its own `add` and `replace`
+/// items, resolving each Capability ID against the Registry.
+fn plan_local_aliases(
+    plan: &PlanDecl,
+    resolver: &impl PlanResolver,
+) -> Result<HashMap<String, CapabilityId>, PlanLowerError> {
+    let mut local = HashMap::new();
+    for item in &plan.items {
+        match item {
+            PlanItem::Add(capability) => {
+                let id = resolve_capability(resolver, &capability.capability)?;
+                local.insert(capability.alias.clone(), id);
+            }
+            PlanItem::Replace(replace) => {
+                let id = resolve_capability(resolver, &replace.capability)?;
+                local.insert(replace.alias.clone(), id);
+            }
+            _ => {}
+        }
+    }
+    Ok(local)
+}
+
+/// Resolves a Capability ID against the Registry.
+fn resolve_capability(
+    resolver: &impl PlanResolver,
+    capability: &AirCapabilityId,
+) -> Result<CapabilityId, PlanLowerError> {
+    resolver
+        .resolve_capability(capability)
+        .ok_or_else(|| PlanLowerError::UnknownCapability {
+            capability: capability.clone(),
+        })
+}
+
+/// Resolves an alias against the plan's own bindings first, then the base.
+fn resolve_reference(
+    alias: &str,
+    local: &HashMap<String, CapabilityId>,
+    resolver: &impl PlanResolver,
+) -> Result<CapabilityId, PlanLowerError> {
+    local
+        .get(alias)
+        .copied()
+        .or_else(|| resolver.resolve_alias(alias))
+        .ok_or_else(|| PlanLowerError::UnknownAlias {
+            alias: alias.to_string(),
+        })
+}
+
+/// Resolves a migration's **from** alias against the base first (the pre-change
+/// binding), then the plan.
+fn resolve_base_reference(
+    alias: &str,
+    local: &HashMap<String, CapabilityId>,
+    resolver: &impl PlanResolver,
+) -> Result<CapabilityId, PlanLowerError> {
+    resolver
+        .resolve_alias(alias)
+        .or_else(|| local.get(alias).copied())
+        .ok_or_else(|| PlanLowerError::UnknownAlias {
+            alias: alias.to_string(),
+        })
+}
+
+/// Maps the AIR passing mode to the resolved one.
+fn passing(passing: adaptive_ir::Passing) -> Passing {
+    match passing {
+        adaptive_ir::Passing::Value => Passing::Value,
+        adaptive_ir::Passing::Reference => Passing::Reference,
+        adaptive_ir::Passing::Streaming => Passing::Streaming,
+    }
 }
 
 /// A reason an AIR plan document could not be compiled to an
@@ -186,9 +270,8 @@ impl std::error::Error for PlanCompileError {}
 /// # Errors
 ///
 /// Returns [`PlanCompileError::NotAPlan`] when `document` is not a plan, when the
-/// plan fails validation, when the resolver cannot resolve a Capability identity
-/// or an alias the plan names, or when the plan declares a `migrate` the compiler
-/// cannot yet lower.
+/// plan fails validation, or when the resolver cannot resolve a Capability
+/// identity or an alias the plan references.
 pub fn compile_plan(
     document: &Document,
     base: &WorkspaceDecl,
@@ -209,7 +292,9 @@ pub fn compile_plan(
 mod tests {
     use std::collections::HashMap;
 
-    use adaptive_core::{AdaptationPlan, CapabilityId, PlanOp};
+    use adaptive_core::{
+        AdaptationPlan, CapabilityId, Connection, InterfacePanel, Migration, Passing, PlanOp, Port,
+    };
     use adaptive_ir::{
         CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, Document, PlanDecl,
         ValidationError, WorkspaceDecl, parse,
@@ -335,9 +420,10 @@ plan extend "w" {
 air 0.1;
 plan extend "w" {
     goal "add correlation"
+    type point { x: Int; y: Int; }
     add capability stats.correlation as corr
-    connect reader.rows -> corr.input
-    interface { panel "p" { corr } }
+    permission file read "/tmp";
+    resource cpu = 1;
 }
 "#,
         );
@@ -348,24 +434,120 @@ plan extend "w" {
     }
 
     #[test]
-    fn a_migrate_is_rejected_instead_of_silently_dropped() {
-        let registry = Registry::with_capabilities(&[]);
+    fn a_connect_resolves_both_ports() {
+        let registry =
+            Registry::with_capabilities(&[("stats.correlation", 2)]).with_alias("reader", 1);
         let plan = plan(
             r#"
 air 0.1;
 plan extend "w" {
+    add capability stats.correlation as corr
+    connect reader.rows -> corr.input by reference
+    connect corr.result -> reader.sink
+}
+"#,
+        );
+
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(
+            lowered.ops(),
+            &[
+                PlanOp::Bind(CapabilityId::new(2)),
+                PlanOp::Connect(Connection::new(
+                    Port::new(CapabilityId::new(1), "rows"),
+                    Port::new(CapabilityId::new(2), "input"),
+                    Passing::Reference,
+                )),
+                PlanOp::Connect(Connection::new(
+                    Port::new(CapabilityId::new(2), "result"),
+                    Port::new(CapabilityId::new(1), "sink"),
+                    Passing::Value,
+                )),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_interface_adds_its_panels() {
+        let registry =
+            Registry::with_capabilities(&[("stats.correlation", 2)]).with_alias("viewer", 5);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability stats.correlation as corr
+    interface { panel "correlation" { corr viewer } }
+}
+"#,
+        );
+
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(
+            lowered.ops(),
+            &[
+                PlanOp::Bind(CapabilityId::new(2)),
+                PlanOp::AddPanel(InterfacePanel::new(
+                    "correlation",
+                    vec![CapabilityId::new(2), CapabilityId::new(5)],
+                )),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_migrate_resolves_from_the_base_and_to_the_plan() {
+        // `reader` is replaced, so the pre-change end is the base's reader (1)
+        // and the post-change end is the replacement (4).
+        let registry =
+            Registry::with_capabilities(&[("csv.fast_reader", 4)]).with_alias("reader", 1);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace reader with csv.fast_reader
     migrate reader -> reader by re-derive
 }
 "#,
         );
 
-        let error = lower_plan(&plan, &registry).expect_err("a migrate is not lowered");
+        let lowered = lower_plan(&plan, &registry).expect("the plan lowers");
+
+        assert_eq!(
+            lowered.ops(),
+            &[
+                PlanOp::Replace {
+                    from: CapabilityId::new(1),
+                    to: CapabilityId::new(4),
+                },
+                PlanOp::Migrate(Migration::new(
+                    CapabilityId::new(1),
+                    CapabilityId::new(4),
+                    true,
+                )),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_connect_to_an_unbound_alias_is_rejected() {
+        let registry = Registry::with_capabilities(&[("stats.correlation", 2)]);
+        let plan = plan(
+            r#"
+air 0.1;
+plan extend "w" {
+    connect reader.rows -> missing.input
+}
+"#,
+        );
+
+        let error = lower_plan(&plan, &registry).expect_err("the alias is unresolved");
 
         assert_eq!(
             error,
-            PlanLowerError::UnsupportedMigration {
-                from: "reader".to_string(),
-                to: "reader".to_string(),
+            PlanLowerError::UnknownAlias {
+                alias: "reader".to_string(),
             }
         );
     }

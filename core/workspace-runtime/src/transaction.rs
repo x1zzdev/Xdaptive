@@ -146,12 +146,20 @@ pub(crate) fn stage(workspace: &Workspace, plan: &AdaptationPlan) -> Result<Work
             }
             PlanOp::Migrate(migration) => {
                 // The runtime validates the declared migration against the
-                // composition as it evolves; it does not change the composition.
+                // composition; it does not change it. The **from** end is the
+                // pre-change Capability, so it may have been replaced away and is
+                // checked against the snapshot or the candidate; the **to** end is
+                // the post-change Capability and must be bound in the candidate.
                 // The state move itself is the state owner's job (`docs/07`).
-                for capability in [migration.from, migration.to] {
-                    if !is_bound(&candidate, capability) {
-                        return Err(PlanError::UnknownCapability { capability });
-                    }
+                if !is_bound(workspace, migration.from) && !is_bound(&candidate, migration.from) {
+                    return Err(PlanError::UnknownCapability {
+                        capability: migration.from,
+                    });
+                }
+                if !is_bound(&candidate, migration.to) {
+                    return Err(PlanError::UnknownCapability {
+                        capability: migration.to,
+                    });
                 }
             }
         }
