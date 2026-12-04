@@ -65,10 +65,14 @@ and the workspace skeleton.
   #99).
 - Stage 0 plan interface-composition check: `adaptive-ir` extends the same check
   to a plan's `interface` composition, resolving the aliases the plan `add`s or
-  `replace`s itself and leaving a base-workspace alias to the base, because a plan
-  document does not carry its base (`docs/05-adaptive-ir.md`, #99).
+  `replace`s itself; a panel placing a base-workspace alias is resolved against the
+  base when the plan is validated against it (`docs/05-adaptive-ir.md`, #99).
 - Stage 0 plan alias resolution: `adaptive-ir` resolves a plan's alias references
   — a `connect`, a contract, a gate, a `migrate` and a panel placement — against
   the aliases the plan `add`s plus the base Workspace's, and a `replace` against
   the base, through `validate_plan_against_base` (`docs/05-adaptive-ir.md`,
   RFC 0006 §3).
+- Stage 0 plan base-alias interface-composition check: `adaptive-ir` resolves a
+  plan panel's base-workspace alias against the base's Capability declarations in
+  `validate_plan_against_base` through the `CapabilityFacts` seam, so the same
+  panel-to-UI-extension-point match applies to it (`docs/05-adaptive-ir.md`, #99).
