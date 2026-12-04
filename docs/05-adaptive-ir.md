@@ -363,10 +363,20 @@ plan extend "sales-analysis" {
 A plan is lowered by the compiler into the runtime's composition-change plan
 ([06-adaptive-compiler.md](06-adaptive-compiler.md)); resolving the aliases and
 dotted identities it names to registered Capability ids is the Registry's job
-([04-capability-model.md](04-capability-model.md)). A `migrate` declaration is
-**not lowered at Stage 0**: the state-migration protocol is not implemented, so
-the compiler rejects a plan that declares one rather than silently dropping it
-([06-adaptive-compiler.md](06-adaptive-compiler.md), [07-execution-model.md](07-execution-model.md)).
+([04-capability-model.md](04-capability-model.md)). The plan's `connect`,
+`interface` and `migrate` items are lowered as well, not silently dropped:
+a `connect` becomes a resolved connection edge, an `interface` block adds its
+panels to the composition, and a `migrate` becomes a resolved state-migration
+declaration. Lowering resolves every alias a plan references — against the
+aliases the plan itself `add`s or `replace`s first, then against the base
+Workspace — and an unresolved alias is a compile error, never a guess
+([RFC 0006](rfc/0006-capability-registry-resolution-surface.md)). A `migrate`
+declaration names the state crossing from the pre-change Capability (resolved
+against the base) to the post-change Capability (resolved against the plan), and
+whether the state is moved or re-derived; the runtime **validates** the
+declaration, and the state transfer itself is performed by the state owner
+inside the transaction's test step ([07-execution-model.md](07-execution-model.md),
+[10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
 ## Validation before execution
 

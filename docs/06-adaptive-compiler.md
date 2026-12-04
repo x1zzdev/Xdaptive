@@ -215,9 +215,28 @@ decision is **fail-closed** ([07-execution-model.md](07-execution-model.md)).
 
 AIR also carries a change plan (`plan extend`, [05-adaptive-ir.md](05-adaptive-ir.md)).
 The compiler lowers a plan to the runtime's **resolved composition-change plan**:
-the Capability bindings and replacements to apply, expressed over the Workspace's
-Capability ids. Lowering is a semantic step, so it belongs to the compiler, not
-the runtime ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
+the Capability bindings, replacements, connections and interface-composition
+changes to apply, plus the declared state migrations, expressed over the
+Workspace's Capability ids. Lowering is a semantic step, so it belongs to the
+compiler, not the runtime ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
+
+Every plan item that names a Capability is lowered, not silently dropped:
+
+| Plan item | Lowered to |
+|---|---|
+| `add capability <id> as <alias>` | a binding of the resolved Capability |
+| `replace <alias> with <id>` | a replacement, resolved on both sides |
+| `connect <a>.<p> -> <b>.<q>` | a resolved connection edge (`a` and `b` to Capability ids) |
+| `interface { panel ... }` | the panels, with each placement resolved to a Capability id |
+| `migrate <a> -> <b> [by re-derive]` | a resolved state-migration declaration |
+
+A `connect` port and an `interface` placement resolve their alias the same way a
+plan resolves any reference: against the aliases the plan itself `add`s or
+`replace`s first, then against the base Workspace. A `migrate` resolves its
+**from** end against the base (the pre-change binding) and its **to** end against
+the plan (the post-change binding), so a migration that accompanies a `replace`
+names the old Capability and the new one. A `goal`, a `type`, a `permission` and
+a `resource` do not change composition and are not part of the plan.
 
 A plan names Capabilities by their dotted identity and by alias. Resolving those
 names to the registered Capability ids is the Registry's job

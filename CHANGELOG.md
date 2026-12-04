@@ -95,16 +95,25 @@ and the workspace skeleton.
   `PlanCompileError` and `PlanLowerError`, so a caller that holds a Registry matches
   a `compile_plan` failure without depending on `adaptive-compiler` directly
   (`docs/04-capability-model.md`, #99).
+- Stage 0 resolved composition model: `adaptive-core` adds resolved connections
+  (`Passing`, `Port`, `Connection`), interface panels (`InterfacePanel`) and
+  state migrations (`Migration`), carries them on the `Workspace`, and extends
+  `PlanOp` with `Connect`, `AddPanel` and `Migrate` (`docs/03-workspace.md`,
+  `docs/05-adaptive-ir.md`, `docs/10-adaptation-transactions.md`).
 
 ### Changed
 
 - Stage 0 AIR identifier lexical rule: an identifier starts with a letter and
   continues with letters, digits and underscores, and a hyphen is accepted only in
   the keyword `re-derive`, matching RFC 0003 §2 instead of a relaxed dialect.
-- Stage 0 plan lowering rejects a `migrate` declaration with
-  `PlanLowerError::UnsupportedMigration` rather than silently dropping it, so a
-  plan that declares state migration fails closed until the protocol exists
-  (`docs/05-adaptive-ir.md`, `docs/07-execution-model.md`).
+- Stage 0 plan lowering lowers `connect`, `interface` and `migrate`:
+  `adaptive-compiler` resolves a plan's connection ports, panel placements and
+  migration ends to Capability ids and lowers them into the resolved plan instead
+  of dropping them, and `adaptive-core` carries resolved connections, interface
+  panels and migrations on the Workspace and the plan; the runtime validates a
+  migration and applies a connection and a panel fail-closed
+  (`docs/05-adaptive-ir.md`, `docs/06-adaptive-compiler.md`,
+  `docs/10-adaptation-transactions.md`, `docs/07-execution-model.md`).
 - Stage 0 specification status markers: `docs/06` marks each compiler-pipeline
   step with its Stage 0 scope; `docs/03` and `docs/07` mark Persist, Restore,
   Clone and the state-migration and swap protocols as target design; `docs/04`

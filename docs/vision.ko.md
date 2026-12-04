@@ -2006,3 +2006,29 @@ alias만 검사하므로, plan 패널이 base alias를 base가 선언하지 않�
 권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
 
 상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.
+
+# 부록 R. 2026-12-04 plan의 connect·interface·migrate 하강과 런타임 적용
+
+기존 plan 하강은 구성 변경 중 `add`(바인딩)와 `replace`(교체)만 런타임 계획으로
+내렸고, `connect`·`interface`는 조용히 무시했으며 `migrate`는 하강을 거부했다.
+이제 셋 다 하강한다.
+
+- **해석.** plan의 `connect` 포트, `interface` 배치, `migrate` 양끝은 모두 alias를
+  해소한다: plan이 스스로 `add`·`replace`한 alias를 먼저, 없으면 base Workspace의
+  alias를 쓴다. `migrate`의 **from**은 base(변경 전 바인딩), **to**는 plan(변경 후
+  바인딩)으로 해소해, `replace`와 함께 오는 이전이 옛 Capability와 새 Capability를
+  정확히 가리킨다. 미해결 alias는 컴파일 오류이며 추측하지 않는다.
+- **모델.** `adaptive-core`가 해석된 연결(`Passing`·`Port`·`Connection`), 인터페이스
+  패널(`InterfacePanel`), 상태 이전(`Migration`)을 정의하고 `Workspace`에 싣는다.
+  `PlanOp`에 `Connect`·`AddPanel`·`Migrate`를 추가한다.
+- **런타임 적용.** stage는 연결과 패널을 후보 Workspace에 적용하되 중복 엣지·중복
+  패널 이름은 fail-closed로 거부한다. `migrate`는 진화하는 구성에 대해 **검증**만
+  하고(양끝이 바인딩되어야 하며 제자리 이전 허용) 구성을 바꾸지 않는다. 실제 상태
+  이동은 저장소가 없는 Stage 0에서 상태 소유자가 트랜잭션 test 단계에서 수행한다
+  (docs/07). 이전 선언은 그 지시이며, 런타임이 실행하지 않는다.
+
+권위 문서는 `docs/05-adaptive-ir.md`·`docs/06-adaptive-compiler.md`·
+`docs/10-adaptation-transactions.md`.
+
+상세 근거: `docs/05-adaptive-ir.md`, `docs/06-adaptive-compiler.md`,
+`docs/10-adaptation-transactions.md`.

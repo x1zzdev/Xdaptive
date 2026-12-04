@@ -99,6 +99,18 @@ increment policy — which part advances, and whether a multi-part change advanc
 once — is settled at the apply stage. The storage-backed snapshot and restore, and
 the three-step state migration, remain open (#67).
 
+A resolved plan carries more than bindings: a `connect` is a resolved edge, an
+`interface` block adds panels to the composition, and a `migrate` is a resolved
+state-migration declaration. Staging applies a connection and a panel to the
+candidate, rejecting a duplicate edge or a duplicate panel name fail-closed, and
+**validates** a migration against the composition as it evolves (both ends MUST
+be bound; a migration in place is allowed). The migration does not itself change
+the composition and is not executed by the runtime — it is the declared
+instruction the state owner follows inside the test step
+([07-execution-model.md](07-execution-model.md)). The Workspace therefore holds
+the resolved **connections** and **interface composition** alongside its
+Capability bindings ([03-workspace.md](03-workspace.md)).
+
 ## Guarantees
 
 - A committed change is atomic across the parts it touches.

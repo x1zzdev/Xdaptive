@@ -99,11 +99,16 @@ first step that applies is used ([16-open-questions.md](16-open-questions.md),
 3. **Reject the change.** If neither method can preserve the state safely, the
    change is refused before it is applied.
 
-**Stage 0 status:** the migration protocol is the target design. The runtime's
-`adapt` applies the composition change and takes an opaque test closure
+**Stage 0 status:** the migration protocol is the target design. A plan's
+`migrate` declaration is now lowered into the resolved plan and **validated** by
+the runtime against the composition it changes — both ends MUST be bound — so a
+migration the change cannot honour is rejected rather than dropped. The runtime
+does not yet move the state: `adapt` applies the composition change and takes an
+opaque test closure
 ([10-adaptation-transactions.md](10-adaptation-transactions.md)); the
 migration/re-derivation step and the per-engine checkpoint are not implemented,
-so the caller performs the state transfer inside that closure.
+so the caller performs the state transfer inside that closure, using the
+declared migration as its instruction.
 
 The policy deliberately does not force one state model on every Capability: a
 file system and an AI inference engine hold state of a completely different

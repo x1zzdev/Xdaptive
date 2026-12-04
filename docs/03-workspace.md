@@ -37,6 +37,12 @@ the Registry alone does not advance the software-configuration version; only a
 composition change applied through the transaction does
 ([10-adaptation-transactions.md](10-adaptation-transactions.md)).
 
+**Stage 0 status:** the reference implementation stores the enabled Capability
+bindings, the **resolved connections** and the **interface composition** (the
+panels and the Capabilities they show) as the composition of a Workspace. The AIR
+source, the alias-to-Capability pins and the six-part versioning beyond the
+version tuple are the target design, not a current guarantee.
+
 ### Workflow state
 
 - the current step
