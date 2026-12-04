@@ -120,6 +120,12 @@ of the four versioned dimensions in the compatibility matrix
 Stage 0 fixes the version at `0.1`. The value is a document property; the
 compiler's accepted range is a compatibility-matrix entry.
 
+**Stage 0 implementation status.** Migration of an older minor is **not yet
+implemented**: the compiler accepts `0.1`, and an older minor currently passes the
+schema check without a migration transform. The migration pipeline is a later
+stage; until it exists, the compiler MUST NOT be described as having migrated an
+older-minor document ([05-adaptive-ir.md](../05-adaptive-ir.md)).
+
 ### 2 · Lexical elements
 
 ```ebnf
