@@ -137,8 +137,8 @@ pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<V
     errors
 }
 
-/// Validates a plan's alias references against the base Workspace it extends,
-/// returning every problem found.
+/// Validates a plan's alias references and its base-workspace panel placements
+/// against the base Workspace it extends, returning every problem found.
 ///
 /// RFC 0006 §3 makes alias resolution a fail-closed, validation-time step: an
 /// alias MUST resolve against the base Workspace's AIR source. A plan resolves a
@@ -149,11 +149,22 @@ pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<V
 /// ([`docs/05-adaptive-ir.md`] step 3); the document half is [`validate`], so a
 /// caller runs both and combines the results.
 ///
+/// It also completes the plan's interface-composition check for a panel placing a
+/// base-workspace alias (#99): [`validate_with`] resolves only the plan's own
+/// `add`/`replace` aliases, because a plan document does not carry its base, so
+/// the base-workspace aliases are matched here against the base's Capability
+/// declarations and `facts`.
+///
 /// [`docs/05-adaptive-ir.md`]: ../../../docs/05-adaptive-ir.md
 #[must_use]
-pub fn validate_plan_against_base(plan: &PlanDecl, base: &WorkspaceDecl) -> Vec<ValidationError> {
+pub fn validate_plan_against_base(
+    plan: &PlanDecl,
+    base: &WorkspaceDecl,
+    facts: &impl CapabilityFacts,
+) -> Vec<ValidationError> {
     let mut errors = Vec::new();
     check_plan_references(plan, base, &mut errors);
+    check_plan_base_interface_composition(plan, base, facts, &mut errors);
     errors
 }
 
@@ -329,8 +340,9 @@ fn check_interface_composition(
 /// A plan's interface composition may place a Capability the plan `add`s or
 /// `replace`s, or one the base workspace binds. Only the plan-local aliases can be
 /// resolved here — a plan document does not carry its base — so a panel placing a
-/// base-workspace alias is left to the base's own validation, while a plan-local
-/// alias whose Capability does not declare the panel fails closed.
+/// base-workspace alias is resolved by [`validate_plan_against_base`] against the
+/// base, while a plan-local alias whose Capability does not declare the panel
+/// fails closed.
 fn check_plan_interface_composition(
     plan: &PlanDecl,
     facts: &impl CapabilityFacts,
@@ -364,6 +376,48 @@ fn plan_local_capability<'a>(plan: &'a PlanDecl, alias: &str) -> Option<&'a Capa
         PlanItem::Replace(replace) if replace.alias == alias => Some(&replace.capability),
         _ => None,
     })
+}
+
+/// Checks that each panel's base-workspace Capabilities declare a matching UI
+/// extension point (RFC 0004 §2, #99).
+///
+/// A plan's interface composition may place a Capability the plan `add`s or
+/// `replace`s, or one the base workspace binds. [`check_plan_interface_composition`]
+/// resolves the plan-local aliases, which need no base; a panel placing a
+/// base-workspace alias is resolved here, against the base the plan extends, so
+/// the same extension-point match applies. An alias neither the plan nor the base
+/// binds is left to [`check_interface`], and a Capability the facts source does
+/// not know is left to the registry-backed dependency check.
+fn check_plan_base_interface_composition(
+    plan: &PlanDecl,
+    base: &WorkspaceDecl,
+    facts: &impl CapabilityFacts,
+    errors: &mut Vec<ValidationError>,
+) {
+    for item in &plan.items {
+        let PlanItem::Interface(interface) = item else {
+            continue;
+        };
+        for panel in &interface.panels {
+            for alias in &panel.capabilities {
+                if plan_local_capability(plan, alias).is_some() {
+                    continue;
+                }
+                let Some(declaration) = base
+                    .capabilities()
+                    .find(|capability| &capability.alias == alias)
+                else {
+                    continue;
+                };
+                if facts.declares_panel(&declaration.capability, &panel.name) == Some(false) {
+                    errors.push(ValidationError::MissingUiExtensionPoint {
+                        alias: alias.clone(),
+                        panel: panel.name.clone(),
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// Reports every alias that appears more than once.
@@ -631,11 +685,50 @@ plan extend "w" {
 "#,
         )
         .unwrap();
-        // `viewer` is not plan-local, so the plan does not hold its Capability;
-        // the base workspace's own validation owns the match.
+        // `viewer` is not plan-local, so `validate_with` does not hold its
+        // Capability; `validate_plan_against_base` resolves it against the base.
         let facts = StubFacts::default();
 
         assert!(validate_with(&document, &facts).is_empty());
+    }
+
+    #[test]
+    fn a_plan_panel_placing_a_base_alias_matching_its_extension_point_validates() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    interface { panel "data" { viewer } }
+}
+"#,
+        );
+        // The base's `viewer` declares the placed panel, so the match holds.
+        let facts = StubFacts::default().with_panel("data.viewer", "data");
+
+        assert!(validate_plan_against_base(&plan, &base(BASE), &facts).is_empty());
+    }
+
+    #[test]
+    fn a_plan_panel_placing_a_base_alias_without_a_matching_extension_point_is_reported() {
+        let plan = plan_decl(
+            r#"
+air 0.1;
+plan extend "w" {
+    interface { panel "data" { viewer } }
+}
+"#,
+        );
+        // The base's `viewer` declares a different panel, so the placement fails
+        // even though the base's own interface composition never places it.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_plan_against_base(&plan, &base(BASE), &facts),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "viewer".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
     }
 
     /// The base Workspace a plan extends, parsed from AIR.
@@ -676,7 +769,7 @@ plan extend "w" {
 "#,
         );
 
-        assert!(validate_plan_against_base(&plan, &base(BASE)).is_empty());
+        assert!(validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()).is_empty());
     }
 
     #[test]
@@ -691,7 +784,7 @@ plan extend "w" {
         );
 
         assert_eq!(
-            validate_plan_against_base(&plan, &base(BASE)),
+            validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "writer".to_string(),
             }]
@@ -712,7 +805,7 @@ plan extend "w" {
 "#,
         );
 
-        assert!(validate_plan_against_base(&plan, &base(BASE)).is_empty());
+        assert!(validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()).is_empty());
     }
 
     #[test]
@@ -729,7 +822,7 @@ plan extend "w" {
         );
 
         assert_eq!(
-            validate_plan_against_base(&plan, &base(BASE)),
+            validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
@@ -748,7 +841,7 @@ plan extend "w" {
         );
 
         assert_eq!(
-            validate_plan_against_base(&plan, &base(BASE)),
+            validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
@@ -767,7 +860,7 @@ plan extend "w" {
         );
 
         assert_eq!(
-            validate_plan_against_base(&plan, &base(BASE)),
+            validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
@@ -786,7 +879,7 @@ plan extend "w" {
         );
 
         assert_eq!(
-            validate_plan_against_base(&plan, &base(BASE)),
+            validate_plan_against_base(&plan, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
@@ -803,7 +896,7 @@ plan extend "w" {
 }
 "#,
         );
-        assert!(validate_plan_against_base(&valid, &base(BASE)).is_empty());
+        assert!(validate_plan_against_base(&valid, &base(BASE), &StubFacts::default()).is_empty());
 
         // The alias is not bound in the base, so the swap has nothing to replace.
         let invalid = plan_decl(
@@ -815,7 +908,7 @@ plan extend "w" {
 "#,
         );
         assert_eq!(
-            validate_plan_against_base(&invalid, &base(BASE)),
+            validate_plan_against_base(&invalid, &base(BASE), &StubFacts::default()),
             vec![ValidationError::UnknownAlias {
                 alias: "missing".to_string(),
             }]
