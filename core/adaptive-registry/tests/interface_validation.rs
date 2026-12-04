@@ -65,3 +65,25 @@ workspace "sales-analysis" {
         }]
     );
 }
+
+#[test]
+fn a_plan_panel_placing_a_registered_capability_is_checked() {
+    let document = parse(
+        r#"
+air 0.1;
+plan extend "sales-analysis" {
+    add capability data.viewer as viewer
+    interface { panel "summary" { viewer } }
+}
+"#,
+    )
+    .expect("AIR parses");
+
+    assert_eq!(
+        validate_with(&document, &registry()),
+        vec![ValidationError::MissingUiExtensionPoint {
+            alias: "viewer".to_string(),
+            panel: "summary".to_string(),
+        }]
+    );
+}

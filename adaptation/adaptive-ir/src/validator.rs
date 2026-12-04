@@ -5,8 +5,9 @@
 //! The parser covers the parse step. This module implements the checks that need
 //! no registry or manifest — the schema-version rule and the internal
 //! consistency of aliases — and is the seam where the registry-backed steps
-//! attach. A plan is checked for duplicate bindings only, because the aliases it
-//! extends live in the base workspace, which the validator does not yet hold.
+//! attach. A plan is checked for duplicate bindings and for the interface
+//! composition its own `add`/`replace` aliases resolve; a panel placing a
+//! base-workspace alias is left to the base, which the validator does not hold.
 
 use core::fmt;
 use std::collections::HashSet;
@@ -123,8 +124,11 @@ pub fn validate(document: &Document) -> Vec<ValidationError> {
 #[must_use]
 pub fn validate_with(document: &Document, facts: &impl CapabilityFacts) -> Vec<ValidationError> {
     let mut errors = validate(document);
-    if let Declaration::Workspace(workspace) = &document.declaration {
-        check_interface_composition(workspace, facts, &mut errors);
+    match &document.declaration {
+        Declaration::Workspace(workspace) => {
+            check_interface_composition(workspace, facts, &mut errors);
+        }
+        Declaration::Plan(plan) => check_plan_interface_composition(plan, facts, &mut errors),
     }
     errors
 }
@@ -239,6 +243,49 @@ fn check_interface_composition(
             }
         }
     }
+}
+
+/// Checks that each panel's plan-local Capabilities declare a matching UI
+/// extension point (RFC 0004 §2, #99).
+///
+/// A plan's interface composition may place a Capability the plan `add`s or
+/// `replace`s, or one the base workspace binds. Only the plan-local aliases can be
+/// resolved here — a plan document does not carry its base — so a panel placing a
+/// base-workspace alias is left to the base's own validation, while a plan-local
+/// alias whose Capability does not declare the panel fails closed.
+fn check_plan_interface_composition(
+    plan: &PlanDecl,
+    facts: &impl CapabilityFacts,
+    errors: &mut Vec<ValidationError>,
+) {
+    for item in &plan.items {
+        let PlanItem::Interface(interface) = item else {
+            continue;
+        };
+        for panel in &interface.panels {
+            for alias in &panel.capabilities {
+                let Some(capability) = plan_local_capability(plan, alias) else {
+                    continue;
+                };
+                if facts.declares_panel(capability, &panel.name) == Some(false) {
+                    errors.push(ValidationError::MissingUiExtensionPoint {
+                        alias: alias.clone(),
+                        panel: panel.name.clone(),
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// The Capability ID a plan binds to `alias` through an `add` or `replace`, or
+/// `None` when the alias belongs to the base workspace.
+fn plan_local_capability<'a>(plan: &'a PlanDecl, alias: &str) -> Option<&'a CapabilityId> {
+    plan.items.iter().find_map(|item| match item {
+        PlanItem::Add(capability) if capability.alias == alias => Some(&capability.capability),
+        PlanItem::Replace(replace) if replace.alias == alias => Some(&replace.capability),
+        _ => None,
+    })
 }
 
 /// Reports every alias that appears more than once.
@@ -441,5 +488,73 @@ workspace "w" {
         .unwrap();
 
         assert!(validate(&document).is_empty());
+    }
+
+    #[test]
+    fn a_plan_panel_placing_an_added_capability_is_checked() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    add capability data.viewer as viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+
+        let matching = StubFacts::default().with_panel("data.viewer", "data");
+        assert!(validate_with(&document, &matching).is_empty());
+
+        let mismatched = StubFacts::default().with_panel("data.viewer", "other");
+        assert_eq!(
+            validate_with(&document, &mismatched),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "viewer".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_panel_placing_a_replaced_capability_is_checked() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    replace viewer with data.viewer
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // The replacement Capability does not declare the placed panel.
+        let facts = StubFacts::default().with_panel("data.viewer", "other");
+
+        assert_eq!(
+            validate_with(&document, &facts),
+            vec![ValidationError::MissingUiExtensionPoint {
+                alias: "viewer".to_string(),
+                panel: "data".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_plan_panel_placing_a_base_alias_is_left_to_the_base() {
+        let document = parse(
+            r#"
+air 0.1;
+plan extend "w" {
+    interface { panel "data" { viewer } }
+}
+"#,
+        )
+        .unwrap();
+        // `viewer` is not plan-local, so the plan does not hold its Capability;
+        // the base workspace's own validation owns the match.
+        let facts = StubFacts::default();
+
+        assert!(validate_with(&document, &facts).is_empty());
     }
 }
