@@ -112,8 +112,10 @@ type system and the async policy complete the execution semantics.
   and a call mode (`in-process` or `ipc`) with an optional endpoint descriptor.
   The validator matches AIR's interface composition against the declared points —
   a Capability a panel places MUST declare a `panel` extension point with the
-  panel's name. Both are declaration only at Stage 0; the endpoint encoding is the
-  wire format's concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
+  panel's name. The match covers a workspace's composition and a plan's, resolving
+  the aliases the plan itself `add`s or `replace`s and leaving a base-workspace
+  alias to the base. Both are declaration only at Stage 0; the endpoint encoding is
+  the wire format's concern ([RFC 0004](rfc/0004-manifest-schema-and-compatibility.md)).
 
 ### Compiler, ABI and VM
 

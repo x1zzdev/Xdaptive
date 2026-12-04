@@ -1923,3 +1923,22 @@ Layer의 몫이다.
 권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
 
 상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.
+
+# 부록 O. 2026-12-04 plan의 인터페이스 구성까지 panel↔UI 확장점 일치 검사 확장 (#99 후속)
+
+앞선 연결(부록 N)은 workspace의 인터페이스 구성만 검사했다. plan도 `interface`
+블록으로 패널을 이름 짓고 Capability를 배치하므로, 같은 일치 검사를 plan의
+인터페이스 구성에도 적용했다. 검증기는 plan이 스스로 `add`·`replace`로 해소하는
+**plan 지역 alias**를 그 자리에서 해소해 대조하고, base workspace가 바인딩한
+alias는 검증기가 base를 아직 보유하지 않으므로 base의 검증에 맡긴다 — plan 문서는
+자신의 base를 싣지 않기 때문이다. 일치하지 않는 plan 지역 배치는 workspace와
+동일하게 **fail-closed**로 거부된다.
+
+- 검사는 부록 N과 같은 `CapabilityFacts` seam·같은 `MissingUiExtensionPoint` 오류를
+  재사용하며, 다섯 검증 단계 중 **type check**에 그대로 포함된다.
+- plan 지역 alias 해소는 plan 항목의 순서와 무관하게 `add`/`replace` 선언을 모아
+  수행한다.
+
+권위 문서는 `docs/05-adaptive-ir.md`·`docs/04-capability-model.md`.
+
+상세 근거: `docs/05-adaptive-ir.md`, `docs/04-capability-model.md`.

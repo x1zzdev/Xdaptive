@@ -181,8 +181,11 @@ can fill as its **UI extension points** in its Manifest
 ([04-capability-model.md](04-capability-model.md), #99); AIR names the panels and
 binds Capabilities to them. The validator matches the two: a Capability a panel
 places MUST declare a UI extension point with the panel's name and the `panel`
-kind, and a placement that does not match fails validation. The composition layer
-then decides which panels are shown.
+kind, and a placement that does not match fails validation. The check covers a
+workspace's interface composition and a plan's; a plan resolves the aliases it
+`add`s or `replace`s itself, while a panel placing a base-workspace alias is left
+to the base's validation, because a plan document does not carry its base. The
+composition layer then decides which panels are shown.
 
 ## Contracts
 
