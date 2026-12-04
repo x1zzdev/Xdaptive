@@ -1,18 +1,21 @@
 //! The PoC plan experiment: AIR plan → compiler lowering → runtime transaction.
 //!
-//! A `plan extend` is expressed in AIR, lowered by the compiler to the runtime's
-//! composition-change plan, and applied by the runtime as a transaction
+//! A `plan extend` is expressed in AIR, compiled by the compiler — validated
+//! against the base Workspace it extends and then lowered to the runtime's
+//! composition-change plan — and applied by the runtime as a transaction
 //! (`docs/10-adaptation-transactions.md`). Identity resolution goes through the
 //! resolver seam the Registry fills (#75); this test supplies its own resolver,
 //! so the compiler never depends on a Registry implementation.
 
 use std::collections::HashMap;
 
-use adaptive_compiler::{PlanResolver, lower_plan};
+use adaptive_compiler::{PlanResolver, compile_plan};
 use adaptive_core::{
     AdaptationPlan, CapabilityId, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
 };
-use adaptive_ir::{CapabilityId as AirCapabilityId, Declaration, parse, validate};
+use adaptive_ir::{
+    CapabilityFacts, CapabilityId as AirCapabilityId, Declaration, WorkspaceDecl, parse,
+};
 use adaptive_workspace_runtime::{InProcessExecutor, WorkspaceRuntime};
 
 /// A plan that adds two Capabilities and swaps the reader's implementation.
@@ -25,6 +28,26 @@ plan extend "sales-analysis" {
     replace reader with csv.fast_reader
 }
 "#;
+
+/// The base Workspace the plan extends; it binds the `reader` alias the plan
+/// `replace`s.
+const BASE: &str = r#"
+air 0.1;
+
+workspace "sales-analysis" {
+    capability csv.reader as reader
+}
+"#;
+
+/// A `CapabilityFacts` stub: the plan places no panels, so the interface
+/// composition check needs no registered UI extension points.
+struct NoFacts;
+
+impl CapabilityFacts for NoFacts {
+    fn declares_panel(&self, _capability: &AirCapabilityId, _panel: &str) -> Option<bool> {
+        None
+    }
+}
 
 /// A resolver backed by fixed maps, standing in for the Registry (#75).
 struct Registry {
@@ -63,19 +86,20 @@ impl PlanResolver for Registry {
     }
 }
 
-/// The plan in [`AIR`], parsed and validated.
-fn air_plan() -> adaptive_ir::PlanDecl {
-    let document = parse(AIR).expect("AIR parses");
-    assert!(validate(&document).is_empty(), "AIR validates");
-    let Declaration::Plan(plan) = document.declaration else {
-        panic!("expected a plan");
+/// The base Workspace in [`BASE`], parsed from AIR.
+fn base() -> WorkspaceDecl {
+    let document = parse(BASE).expect("AIR parses");
+    let Declaration::Workspace(workspace) = document.declaration else {
+        panic!("expected a workspace");
     };
-    plan
+    workspace
 }
 
 #[test]
-fn an_air_plan_lowers_and_commits_as_a_transaction() {
-    let plan = lower_plan(&air_plan(), &Registry::poc()).expect("the plan lowers");
+fn an_air_plan_compiles_and_commits_as_a_transaction() {
+    let document = parse(AIR).expect("AIR parses");
+    let plan =
+        compile_plan(&document, &base(), &NoFacts, &Registry::poc()).expect("the plan compiles");
     assert_eq!(
         plan,
         AdaptationPlan::new(vec![
