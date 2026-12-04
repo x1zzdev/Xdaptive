@@ -17,10 +17,14 @@
 //!
 //! The AIR and compiler steps of the full experiment are exercised by their own
 //! crates; here the data-processing Capability is the reference engine, and the
-//! transaction's `test` closure is where the PoC plugs its verification.
+//! transaction's `test` closure is where the PoC plugs its verification. The
+//! swap plan carries a `migrate` declaration, and the test step carries the state
+//! along the **validated** instruction the runtime hands it rather than reading
+//! the plan back out.
 
 use adaptive_core::{
-    AdaptationPlan, CapabilityId, PlanOp, TaskGoal, Workspace, WorkspaceId, WorkspaceVersion,
+    AdaptationPlan, CapabilityId, Migration, PlanOp, TaskGoal, Workspace, WorkspaceId,
+    WorkspaceVersion,
 };
 use adaptive_data_engine::{Engine, Table, Tolerance, state_preserved, statistics_equivalent};
 use adaptive_workspace_runtime::{AdaptError, InProcessExecutor, WorkspaceRuntime};
@@ -50,12 +54,48 @@ fn runtime() -> WorkspaceRuntime<InProcessExecutor> {
     runtime
 }
 
-/// The change plan: replace the running Capability with the replacement.
-fn swap_plan() -> AdaptationPlan {
-    AdaptationPlan::new(vec![PlanOp::Replace {
-        from: RUNNING,
-        to: REPLACEMENT,
-    }])
+/// The change plan: replace the running Capability with the replacement and
+/// declare the state migration the change requires.
+///
+/// The `migrate` declaration names the state crossing from the running Capability
+/// to its replacement, and `re_derive` selects the state policy — move the state
+/// across directly, or rebuild it from the original input. The runtime validates
+/// the declaration against the composition and hands it to the test step as the
+/// state owner's instruction ([07-execution-model.md](../../docs/07-execution-model.md));
+/// the test reads the path from that instruction, not from the plan.
+fn swap_plan(re_derive: bool) -> AdaptationPlan {
+    AdaptationPlan::new(vec![
+        PlanOp::Replace {
+            from: RUNNING,
+            to: REPLACEMENT,
+        },
+        PlanOp::Migrate(Migration::new(RUNNING, REPLACEMENT, re_derive)),
+    ])
+}
+
+/// Carries the state into a fresh replacement, following the validated migration
+/// instruction the runtime handed the test step.
+///
+/// The instruction's `to` end names the Capability the state crosses into and its
+/// `re_derive` flag selects the policy (step 1 or 2 of the three-step policy),
+/// so the state owner performs the move the runtime validated instead of reading
+/// the plan back out.
+fn carry_state(snapshot: adaptive_data_engine::EngineState, migration: &Migration) -> Engine {
+    assert_eq!(migration.from, RUNNING, "the instruction names the source");
+    assert_eq!(
+        migration.to, REPLACEMENT,
+        "the instruction names the target"
+    );
+
+    let mut replacement = engine();
+    if migration.re_derive {
+        replacement
+            .re_derive(snapshot.position)
+            .expect("re-derive succeeds");
+    } else {
+        replacement.set_state(snapshot);
+    }
+    replacement
 }
 
 /// The version increment the change applies at commit: one software version.
@@ -91,10 +131,14 @@ fn a_migrated_swap_passes_both_layers_and_commits() {
 
     let mut runtime = runtime();
     let version = runtime
-        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
-            // 6. Migrate the state (step 1 of the three-step policy).
-            let mut replacement = engine();
-            replacement.set_state(snapshot);
+        .adapt(&swap_plan(false), bump(), |_candidate, migrations| {
+            // 6. The state owner follows the validated instruction the runtime
+            // handed the test step: move the state across directly (step 1 of
+            // the three-step policy).
+            let migration = migrations
+                .first()
+                .expect("the runtime hands the validated migration to the test step");
+            let mut replacement = carry_state(snapshot, migration);
 
             // 7a. State integrity: the migrated state preserves the snapshot.
             let integrity = state_preserved(&snapshot, replacement.state(), Tolerance::POC);
@@ -124,11 +168,13 @@ fn a_re_derived_swap_passes_both_layers_and_commits() {
 
     let mut runtime = runtime();
     let version = runtime
-        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
-            let mut replacement = engine();
-            replacement
-                .re_derive(snapshot.position)
-                .expect("re-derive succeeds");
+        .adapt(&swap_plan(true), bump(), |_candidate, migrations| {
+            // 6. The instruction's `re_derive` flag selects the rebuild path
+            // (step 2 of the three-step policy).
+            let migration = migrations
+                .first()
+                .expect("the runtime hands the validated migration to the test step");
+            let mut replacement = carry_state(snapshot, migration);
 
             // Re-derivation recomputes the accumulators, so the state layer
             // compares them semantically, never bitwise (RFC 0002).
@@ -158,7 +204,7 @@ fn a_change_that_loses_state_is_rejected_and_rolled_back() {
     let previous = runtime.workspace().version;
 
     let error = runtime
-        .adapt(&swap_plan(), bump(), |_candidate, _migrations| {
+        .adapt(&swap_plan(false), bump(), |_candidate, _migrations| {
             // A migration that advances the position without recording the
             // observation breaks the `position == count` invariant.
             let mut dropped = snapshot;
