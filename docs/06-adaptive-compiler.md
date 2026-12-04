@@ -221,7 +221,12 @@ the compiler validates the plan document against the base Workspace it extends
 (schema, aliases and interface composition) and lowers only a plan that passes, so
 an unresolved alias is a validation error, never a lowered guess. The compiler
 exposes this as **one pipeline step** — validate-then-lower — rather than leaving a
-caller to run the two halves in the right order.
+caller to run the two halves in the right order. The Registry composes its own
+lookup with that pipeline: it exposes a **combined entry point** that supplies the
+`CapabilityFacts` the interface composition is checked against and the resolver
+over the base Workspace's aliases, so a caller holding a Registry and the base
+Workspace compiles a plan in one call instead of assembling the two inputs by
+hand ([04-capability-model.md](04-capability-model.md), #99).
 
 ## Implementation languages
 
