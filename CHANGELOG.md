@@ -107,6 +107,11 @@ and the workspace skeleton.
   `migrate` declarations to the transaction's test step, so the state owner reads
   the state-migration instruction from the runtime instead of the plan itself
   (`docs/07-execution-model.md`, `docs/10-adaptation-transactions.md`).
+- Stage 0 PoC swap pinning: the PoC adaptation verification gives its swap plan a
+  `migrate` declaration and the test step follows the runtime's validated
+  instruction — its source, target and `re_derive` policy — to carry the state,
+  so the state-migration path is fixed end to end (`docs/13-poc.md`,
+  `docs/07-execution-model.md`).
 - Stage 0 AIR identifier lexical rule: an identifier starts with a letter and
   continues with letters, digits and underscores, and a hyphen is accepted only in
   the keyword `re-derive`, matching RFC 0003 §2 instead of a relaxed dialect.

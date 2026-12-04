@@ -182,9 +182,13 @@ The Workspace runtime's transaction connects its **test** step (step 5) to these
 same two layers: `core/workspace-runtime/tests/adaptation_verification.rs` applies
 a Capability swap as a transaction whose test carries the state across the change
 — migrated directly or re-derived — and runs both layers before the change
-commits. It fixes success criterion 3 (both layers pass and the change commits)
-and success criterion 5 (a change whose state cannot be preserved is rejected and
-rolled back, leaving the Workspace at its previous version and composition).
+commits. The swap plan carries a `migrate` declaration naming the state's source
+and target and the policy (`re_derive`); the runtime validates it and hands it to
+the test step, which follows the **validated** instruction rather than reading the
+plan back out ([07-execution-model.md](07-execution-model.md)). It fixes success
+criterion 3 (both layers pass and the change commits) and success criterion 5 (a
+change whose state cannot be preserved is rejected and rolled back, leaving the
+Workspace at its previous version and composition).
 
 ## Execution boundaries at Stage 0
 
